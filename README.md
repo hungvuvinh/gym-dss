@@ -26,6 +26,7 @@ export POSTGRES_HOST=localhost POSTGRES_DB=gymdss POSTGRES_USER=gymdss POSTGRES_
 
 python manage.py migrate
 python manage.py seed_demo          # 5 tiêu chí, 4 phòng gym mẫu
+python manage.py seed_real          # 10 phòng gym thật ở Cầu Giấy (khoảng cách, thiết bị là ước lượng)
 python manage.py createsuperuser    # tùy chọn, để vào /admin
 python manage.py runserver
 ```
@@ -42,7 +43,7 @@ python manage.py runserver
 python manage.py test
 ```
 
-47 test. Quan trọng nhất là `test_engine.TopsisMatchesCourseExample`: đưa 6 sinh viên A–F của
+48 test. Quan trọng nhất là `test_engine.TopsisMatchesCourseExample`: đưa 6 sinh viên A–F của
 ví dụ học bổng trong tài liệu vào `topsis()` và so từng bước (chuẩn hóa, A*, A-, S*, S-, C*)
 với số trong tài liệu, sai số 1e-4. `test_engine.ElectreMatchesCourseExample` làm tương tự với
 ví dụ cắt giảm ngân sách (ngưỡng C = 0.5, D = 0.5, lõi {A1}).

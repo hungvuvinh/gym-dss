@@ -10,8 +10,9 @@ UI text, error messages and code comments are in Vietnamese. Keep them in Vietna
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py seed_demo          # 5 criteria + 4 sample gyms; safe to re-run
+python manage.py seed_real          # 10 real Cầu Giấy gyms (distance, equipment estimated); safe to re-run
 python manage.py runserver          # UI at /, API docs at /api/docs, admin at /admin
-python manage.py test               # 47 tests; must stay green
+python manage.py test               # 48 tests; must stay green
 python manage.py makemigrations --check --dry-run   # run after any model change
 docker compose up --build           # app + Postgres 16
 ```

@@ -111,6 +111,20 @@ class ElectreCrossCheck(ApiTestCase):
         self.assertEqual(detail["electre"], res.json()["electre"])
 
 
+class SeedRealData(ApiTestCase):
+    def test_real_gyms_are_rankable_and_reseed_is_safe(self):
+        from dss.management.commands.seed_real import GYMS
+
+        call_command("seed_real", stdout=open("/dev/null", "w"))
+        call_command("seed_real", stdout=open("/dev/null", "w"))
+        real = Gym.objects.filter(name__in=[g[0] for g in GYMS])
+        self.assertEqual(real.count(), 10)
+        self.assertEqual(GymScore.objects.filter(gym__in=real).count(), 50)
+        res = self.post("/api/decisions", {"gym_ids": [g.id for g in real], "weights": WEIGHTS})
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(len(res.json()["ranking"]), 10)
+
+
 class DecisionValidation(ApiTestCase):
     def assertStatus(self, body, status, contains=None):
         res = self.post("/api/decisions", body)
