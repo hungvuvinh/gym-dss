@@ -11,7 +11,7 @@ pip install -r requirements.txt
 python manage.py migrate
 python manage.py seed_demo          # 5 criteria + 4 sample gyms; safe to re-run
 python manage.py runserver          # UI at /, API docs at /api/docs, admin at /admin
-python manage.py test               # 31 tests; must stay green
+python manage.py test               # 47 tests; must stay green
 python manage.py makemigrations --check --dry-run   # run after any model change
 docker compose up --build           # app + Postgres 16
 ```
@@ -24,6 +24,7 @@ Postgres before calling a DB-related change done: constraints behave differently
 
 ```
 dss/engine/topsis.py   pure TOPSIS. No Django imports, no DB, no HTTP.
+dss/engine/electre.py  pure ELECTRE (cross-check only), same inputs as topsis().
 dss/services.py        the only code that reads/writes the DB for ranking
 dss/api.py             Ninja endpoints: validate, call service, shape response. No math here.
 dss/schemas.py         Pydantic v2 request/response schemas
@@ -39,6 +40,17 @@ Keep these boundaries:
 - A new ranking method (e.g. ELECTRE) gets its own file in `dss/engine/` with the same inputs as
   `topsis(values, weights, benefit)`, and is selected through `DecisionRun.method`.
 - Endpoints never compute scores and never build the matrix themselves.
+
+## ELECTRE cross-check (done)
+
+- `test_engine.ElectreMatchesCourseExample` reproduces the budget-cut example (C = 0.5, D = 0.5,
+  kernel {A1}). Like the TOPSIS test, it is ground truth; do not edit its expected numbers.
+- Follows the PDF: cost columns become 1/x before normalization; D_kl is the *sum* form
+  (D_kl + D_lk = 1), not the max form. The PDF computed D from its rounded step-2 table, so D is
+  checked to 4 decimals from that table and to 2.5e-4 at full precision.
+- Not stored: `services.electre_check(run)` recomputes it from `input_snapshot` and returns
+  `electre: {c_threshold, d_threshold, kernel, note}` on every decision response. `DecisionRun.method`
+  stays `topsis`. Mutually outranking gyms are merged (SCC) before taking the kernel.
 
 ## Invariants (do not break)
 
@@ -73,9 +85,6 @@ Keep these boundaries:
 
 ## Known future work
 
-- ELECTRE as a cross-check (design doc section 8): when TOPSIS rank 1 and 2 are both in the ELECTRE
-  kernel, show a note that they are close. Course example to test against: budget-cut example,
-  thresholds C = 0.5, D = 0.5, kernel {A1}.
 - Per-user distance from coordinates instead of a fixed `distance` score.
 - Hard filters (e.g. max price) applied before step 1, so filtered gyms do not affect normalization.
 - Weight sensitivity analysis (vary each weight by +/-0.05, report if rank 1 changes).

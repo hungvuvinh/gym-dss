@@ -60,12 +60,22 @@ class RankRow(Schema):
     closeness: float
 
 
+class ElectreOut(Schema):
+    """Kiểm tra chéo bằng ELECTRE. kernel xếp theo thứ hạng TOPSIS."""
+
+    c_threshold: float
+    d_threshold: float
+    kernel: list[str]
+    note: str | None
+
+
 class DecisionOut(Schema):
     id: int
     method: str
     created_at: datetime
     weights: dict[str, float]
     ranking: list[RankRow]
+    electre: ElectreOut
 
 
 class StepsOut(Schema):

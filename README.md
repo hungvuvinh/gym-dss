@@ -42,9 +42,10 @@ python manage.py runserver
 python manage.py test
 ```
 
-31 test. Quan trọng nhất là `test_engine.TopsisMatchesCourseExample`: đưa 6 sinh viên A–F của
+47 test. Quan trọng nhất là `test_engine.TopsisMatchesCourseExample`: đưa 6 sinh viên A–F của
 ví dụ học bổng trong tài liệu vào `topsis()` và so từng bước (chuẩn hóa, A*, A-, S*, S-, C*)
-với số trong tài liệu, sai số 1e-4.
+với số trong tài liệu, sai số 1e-4. `test_engine.ElectreMatchesCourseExample` làm tương tự với
+ví dụ cắt giảm ngân sách (ngưỡng C = 0.5, D = 0.5, lõi {A1}).
 
 ## Luồng dữ liệu
 
@@ -84,6 +85,7 @@ Lỗi: 404 phòng không tồn tại · 409 trùng tên · 422 dữ liệu sai (
 ```
 config/                settings (Postgres qua biến môi trường), urls
 dss/engine/topsis.py   TOPSIS thuần
+dss/engine/electre.py  ELECTRE thuần (kiểm tra chéo)
 dss/services.py        đọc ma trận, xếp hạng, lưu, dựng lại các bước từ snapshot
 dss/api.py             endpoint Django Ninja
 dss/schemas.py         schema Pydantic v2
@@ -100,4 +102,7 @@ dss/tests/             test engine + API
 - `decision_run.input_snapshot` chép ma trận thô lúc chạy: sửa giá sau đó không làm sai kết quả cũ.
 - Thứ hạng chỉ đúng trong tập phòng đã chọn. Thêm một phòng có thể đổi C* của các phòng khác,
   vì chuẩn hóa và A*, A- phụ thuộc cả tập.
-- Hướng phát triển: ELECTRE làm bước kiểm tra chéo (xem tài liệu thiết kế, mục 8).
+- ELECTRE làm bước kiểm tra chéo (tài liệu thiết kế, mục 8): mỗi kết quả trả về có `electre`
+  với lõi (ngưỡng C = 0.5, D = 0.5). Nếu hạng 1 và hạng 2 của TOPSIS cùng nằm trong lõi, `note`
+  báo hai phòng khá sát nhau. ELECTRE đảo cột cost thành 1/x như tài liệu, nên có thể chọn khác
+  TOPSIS (với 4 phòng mẫu, lõi là {Lotus Fitness}).

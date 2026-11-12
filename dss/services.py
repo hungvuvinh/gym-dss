@@ -1,11 +1,13 @@
 """Decision service: nơi duy nhất chạm database cho việc xếp hạng.
 
 Luồng: đọc ma trận (1 SELECT) -> gọi topsis() (hàm thuần) -> lưu kết quả (2 INSERT).
+ELECTRE chỉ để kiểm tra chéo: tính lại từ snapshot khi trả kết quả, không lưu.
 """
 from dataclasses import dataclass
 
 from django.db import transaction
 
+from .engine.electre import electre
 from .engine.topsis import topsis
 from .models import Criterion, DecisionResult, DecisionRun, Gym, GymScore
 
@@ -17,6 +19,11 @@ class DecisionError(Exception):
         super().__init__(detail)
         self.detail = detail
         self.status = status
+
+
+# Ngưỡng của ví dụ cắt giảm ngân sách trong tài liệu.
+ELECTRE_C = 0.5
+ELECTRE_D = 0.5
 
 
 @dataclass
@@ -136,4 +143,31 @@ def steps_for(run: DecisionRun) -> dict:
         "weighted": r.weighted,
         "best": r.best,
         "worst": r.worst,
+    }
+
+
+def electre_check(run: DecisionRun) -> dict:
+    """Chạy ELECTRE trên snapshot. Nếu hạng 1 và hạng 2 của TOPSIS cùng nằm trong lõi,
+    ELECTRE không tách được hai phòng đó: trả kèm ghi chú là chúng khá sát nhau.
+
+    Dùng run.results.all() nên không thêm truy vấn khi results đã được prefetch.
+    """
+    snap = run.input_snapshot
+    weights = [run.weights[c] for c in snap["codes"]]
+    r = electre(snap["values"], weights, snap["benefit"], ELECTRE_C, ELECTRE_D)
+
+    # Tên phòng là duy nhất trong một snapshot, nên ghép kết quả với dòng snapshot theo tên.
+    ranked = [x.gym_name for x in sorted(run.results.all(), key=lambda x: (x.rank, x.s_plus, x.id))]
+    in_kernel = {snap["gyms"][i] for i in r.kernel}
+    note = None
+    if len(ranked) >= 2 and ranked[0] in in_kernel and ranked[1] in in_kernel:
+        note = (
+            f"{ranked[0]} và {ranked[1]} đều nằm trong lõi ELECTRE: "
+            "hai phòng này khá sát nhau, không phòng nào trội hẳn phòng kia."
+        )
+    return {
+        "c_threshold": ELECTRE_C,
+        "d_threshold": ELECTRE_D,
+        "kernel": [name for name in ranked if name in in_kernel],
+        "note": note,
     }

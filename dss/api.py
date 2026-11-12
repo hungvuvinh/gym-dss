@@ -17,7 +17,7 @@ from .schemas import (
     GymOut,
     ScoresIn,
 )
-from .services import DecisionError, run_decision, steps_for
+from .services import DecisionError, electre_check, run_decision, steps_for
 
 class UTF8Renderer(JSONRenderer):
     """Trả tiếng Việt nguyên dạng ("thiếu") thay vì "thi\\u1ebfu"."""
@@ -82,6 +82,7 @@ def _decision_out(run: DecisionRun) -> dict:
             }
             for r in run.results.all()
         ],
+        "electre": electre_check(run),
     }
 
 

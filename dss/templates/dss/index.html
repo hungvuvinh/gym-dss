@@ -187,6 +187,8 @@ function renderResult(run) {
     </table>
     <div class="muted" style="margin-top:8px">C* càng gần 1 càng tốt. Thứ hạng chỉ đúng trong tập phòng đã chọn: thêm hoặc bớt phòng có thể đổi thứ tự.</div>
     ${close ? `<div class="note">${esc(top.gym.name)} và ${esc(second.gym.name)} chỉ chênh ${fmt(top.closeness - second.closeness, 3)} điểm C*. Thử đổi trọng số để xem kết quả có giữ nguyên không.</div>` : ""}
+    ${run.electre.note ? `<div class="note">${esc(run.electre.note)}</div>` : ""}
+    <div class="muted" style="margin-top:8px">Kiểm tra chéo ELECTRE (ngưỡng C = ${run.electre.c_threshold}, D = ${run.electre.d_threshold}): lõi {${run.electre.kernel.map(esc).join(", ")}}.</div>
     <details><summary>Vì sao ra kết quả này? (5 bước TOPSIS)</summary>
       ${matrix("Ma trận gốc", s.raw, 2)}
       ${matrix("Bước 1: chuẩn hóa", s.normalized, 4)}

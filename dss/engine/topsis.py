@@ -25,12 +25,8 @@ class TopsisResult:
     closeness: list[float]
 
 
-def topsis(
-    values: list[list[float]],
-    weights: list[float],
-    benefit: list[bool],
-) -> TopsisResult:
-    """values: m dòng (phương án) x n cột (tiêu chí). Mọi giá trị phải > 0."""
+def check_matrix(values: list[list[float]], weights: list[float], benefit: list[bool]) -> None:
+    """Kiểm tra đầu vào chung cho mọi phương pháp xếp hạng trong engine."""
     if len(values) < 2:
         raise ValueError("cần ít nhất 2 phương án")
     n = len(weights)
@@ -41,6 +37,15 @@ def topsis(
             raise ValueError("mỗi dòng phải có đủ giá trị cho mọi tiêu chí")
         if any(not isfinite(x) or x <= 0 for x in row):
             raise ValueError("mọi giá trị phải là số hữu hạn lớn hơn 0")
+
+
+def topsis(
+    values: list[list[float]],
+    weights: list[float],
+    benefit: list[bool],
+) -> TopsisResult:
+    """values: m dòng (phương án) x n cột (tiêu chí). Mọi giá trị phải > 0."""
+    check_matrix(values, weights, benefit)
 
     # Bước 1 + 2
     cols = list(zip(*values))

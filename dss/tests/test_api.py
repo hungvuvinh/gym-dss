@@ -83,6 +83,34 @@ class DecisionEndpoint(ApiTestCase):
         self.assertEqual((last["gym"]["id"], last["gym"]["name"]), (None, "Iron House"))
 
 
+class ElectreCrossCheck(ApiTestCase):
+    def test_no_note_when_topsis_top_two_not_both_in_kernel(self):
+        res = self.post("/api/decisions", {"gym_ids": list(self.ids.values()), "weights": WEIGHTS})
+        electre = res.json()["electre"]
+        # ELECTRE (cột cost đảo 1/x như tài liệu) chọn Lotus, TOPSIS chọn FitZone: không ghi chú.
+        self.assertEqual(electre, {"c_threshold": 0.5, "d_threshold": 0.5,
+                                   "kernel": ["Lotus Fitness"], "note": None})
+
+    def test_note_when_top_two_both_in_kernel(self):
+        # Chi nhánh thứ hai, cùng mọi chỉ số với FitZone Cầu Giấy.
+        clone = self.post("/api/gyms", {
+            "name": "FitZone Hai Bà Trưng",
+            "scores": {"price": 450, "distance": 1.2, "equipment": 7, "hours": 16, "rating": 4.2},
+        }).json()["id"]
+        ids = [self.ids["FitZone Cầu Giấy"], clone, self.ids["Iron House"]]
+        run_id = self.post("/api/decisions", {"gym_ids": ids, "weights": WEIGHTS}).json()["id"]
+        electre = self.client.get(f"/api/decisions/{run_id}").json()["electre"]
+        self.assertEqual(sorted(electre["kernel"]), ["FitZone Cầu Giấy", "FitZone Hai Bà Trưng"])
+        self.assertIn("đều nằm trong lõi ELECTRE", electre["note"])
+
+    def test_cross_check_uses_snapshot(self):
+        res = self.post("/api/decisions", {"gym_ids": list(self.ids.values()), "weights": WEIGHTS})
+        run_id = res.json()["id"]
+        GymScore.objects.filter(gym__name="Iron House", criterion__code="price").update(value=50)
+        detail = self.client.get(f"/api/decisions/{run_id}").json()
+        self.assertEqual(detail["electre"], res.json()["electre"])
+
+
 class DecisionValidation(ApiTestCase):
     def assertStatus(self, body, status, contains=None):
         res = self.post("/api/decisions", body)
