@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chọn phòng gym · TOPSIS</title>
+<title>Chọn phòng gym · Hệ hỗ trợ quyết định</title>
 <link rel="icon" href="data:,">
 <style>
   :root {
     --bg: #f7f6f3; --card: #fff; --ink: #1f1e1c; --quiet: #6b6862; --line: #e4e1da;
-    --accent: #2f6fdb; --accent-soft: #e7f0fc; --good: #2e7d4f; --bad: #b3261e;
+    --accent: #2f6fdb; --accent-soft: #e7f0fc; --good: #2e7d4f; --bad: #b3261e; --warn: #f9eeda;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
@@ -16,50 +16,76 @@
   header { padding: 24px 32px 8px; }
   header h1 { margin: 0; font-size: 22px; }
   header p { margin: 4px 0 0; color: var(--quiet); }
-  main { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; gap: 20px; padding: 16px 32px 40px; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 16px; } }
+  main { display: grid; grid-template-columns: minmax(340px, 440px) 1fr; gap: 20px; padding: 16px 32px 40px; }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; padding: 16px; } }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
   .card + .card { margin-top: 20px; }
-  h2 { margin: 0 0 12px; font-size: 16px; }
+  h2 { margin: 0 0 10px; font-size: 16px; }
+  h3 { font-size: 13px; margin: 14px 0 6px; }
   .muted { color: var(--quiet); font-size: 13px; }
-  label.gym { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  label.gym { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
   label.gym:last-child { border-bottom: 0; }
-  label.gym small { display: block; color: var(--quiet); }
-  .w-row { display: grid; grid-template-columns: 150px 1fr 44px; align-items: center; gap: 10px; margin: 8px 0; }
-  .w-row .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; margin-top: 2px; }
+  label.gym small { display: block; color: var(--quiet); font-size: 12px; }
+  .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; margin-top: 2px; white-space: nowrap; }
   .tag.cost { background: #fbebeb; color: var(--bad); }
   .tag.benefit { background: #e5f4e4; color: var(--good); }
+  .tag.target { background: #efedff; color: #5b4bb7; }
+  .row { display: grid; grid-template-columns: 150px 1fr 48px; align-items: center; gap: 10px; margin: 8px 0; }
+  .row.th { grid-template-columns: 22px 1fr 90px; }
   input[type=range] { width: 100%; }
-  .w-val { text-align: right; font-variant-numeric: tabular-nums; }
-  button { font: inherit; border: 0; border-radius: 8px; padding: 10px 16px; cursor: pointer; }
-  button.primary { background: var(--accent); color: #fff; font-weight: 600; width: 100%; margin-top: 12px; }
-  button.primary:disabled { opacity: .5; cursor: not-allowed; }
+  input[type=number], select { font: inherit; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; width: 100%; background: #fff; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  button { font: inherit; border: 0; border-radius: 8px; padding: 9px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; font-weight: 600; }
+  button.secondary { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  button.small { padding: 2px 8px; font-size: 13px; background: var(--line); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
   button.link { background: none; color: var(--accent); padding: 0; }
-  .error { color: var(--bad); margin-top: 10px; white-space: pre-wrap; }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .actions button { flex: 1; }
+  .error { color: var(--bad); margin-top: 10px; white-space: pre-wrap; font-size: 14px; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 6px 0 10px; }
+  .tabs button { background: var(--line); padding: 5px 10px; font-size: 13px; }
+  .tabs button.on { background: var(--accent); color: #fff; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .chips label { border: 1px solid var(--line); border-radius: 14px; padding: 2px 10px; font-size: 13px; cursor: pointer; }
+  .order-item { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  .order-item span.n { width: 22px; color: var(--quiet); }
+  .order-item span.name { flex: 1; }
+  .pair { display: grid; grid-template-columns: 1fr 170px 1fr; gap: 6px; align-items: center; margin: 5px 0; font-size: 13px; }
+  .pair .r { text-align: right; }
+  .wsum { margin-top: 10px; font-size: 13px; }
+  .wsum span { display: inline-block; margin-right: 10px; }
   table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-  th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--line); }
+  th, td { padding: 7px 9px; text-align: right; border-bottom: 1px solid var(--line); }
   th:first-child, td:first-child, th.l, td.l { text-align: left; }
   th { font-size: 12px; color: var(--quiet); font-weight: 600; }
   tr.win td { background: var(--accent-soft); font-weight: 600; }
+  td.win { background: var(--accent-soft); font-weight: 600; }
   .bar { height: 8px; background: var(--accent); border-radius: 4px; }
-  .barbox { width: 140px; background: var(--line); border-radius: 4px; }
-  details { margin-top: 16px; }
+  .barbox { width: 120px; background: var(--line); border-radius: 4px; }
+  details { margin-top: 14px; }
   summary { cursor: pointer; font-weight: 600; }
-  .step { margin-top: 14px; overflow-x: auto; }
-  .step h3 { font-size: 13px; margin: 0 0 6px; }
-  .note { background: #f9eeda; border-radius: 8px; padding: 10px 12px; margin-top: 12px; font-size: 13px; }
+  .step { margin-top: 12px; overflow-x: auto; }
+  .note { background: var(--warn); border-radius: 8px; padding: 10px 12px; margin-top: 12px; font-size: 13px; }
+  .removed { margin-top: 10px; font-size: 13px; }
+  .removed li { margin: 2px 0; }
+  .range { position: relative; height: 10px; background: var(--line); border-radius: 5px; width: 220px; }
+  .range .in { position: absolute; top: 0; height: 10px; background: #c9dcf7; border-radius: 5px; }
+  .range .cur { position: absolute; top: -3px; width: 3px; height: 16px; background: var(--accent); }
   form.add { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   form.add input { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; width: 100%; }
   form.add .full { grid-column: 1 / -1; }
   form.add label { font-size: 12px; color: var(--quiet); }
   ul.history { list-style: none; padding: 0; margin: 0; }
   ul.history li { padding: 6px 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; }
+  .hidden { display: none; }
 </style>
 </head>
 <body>
 <header>
   <h1>Chọn phòng gym</h1>
-  <p>Xếp hạng bằng TOPSIS theo tiêu chí và trọng số của bạn.</p>
+  <p>Lọc phương án, đặt trọng số, chọn phương pháp ra quyết định, rồi xem kết quả có vững không.</p>
 </header>
 
 <main>
@@ -70,10 +96,50 @@
     </div>
 
     <div class="card">
-      <h2>2. Mức quan trọng của từng tiêu chí</h2>
-      <div class="muted">Kéo thanh trượt. Trọng số được chia lại để tổng bằng 1.</div>
-      <div id="weights"></div>
-      <button class="primary" id="run">Xếp hạng</button>
+      <h2>2. Lọc trước khi xếp hạng</h2>
+      <div class="muted">Loại các phòng không chấp nhận được. Có thể lọc theo cả tiêu chí không dùng để xếp hạng.</div>
+      <div id="thresholds"></div>
+      <div class="row" style="grid-template-columns: 110px 1fr">
+        <span>Cách lọc</span>
+        <select id="screen-mode">
+          <option value="conjunctive">Hội: đạt mọi ngưỡng</option>
+          <option value="disjunctive">Tuyển: đạt ít nhất một ngưỡng</option>
+          <option value="sequential">Loại bỏ dần: lần lượt từng ngưỡng (từ trên xuống)</option>
+        </select>
+      </div>
+      <label class="muted"><input type="checkbox" id="remove-dominated"> Loại phòng bị phòng khác trội hơn (kém hơn hoặc bằng ở mọi tiêu chí xếp hạng)</label>
+    </div>
+
+    <div class="card">
+      <h2>3. Trọng số tiêu chí</h2>
+      <div class="muted">Chọn tiêu chí dùng để xếp hạng:</div>
+      <div class="chips" id="used"></div>
+      <div class="tabs" id="wtabs">
+        <button data-mode="direct" class="on">Nhập trực tiếp</button>
+        <button data-mode="rank">Theo thứ tự</button>
+        <button data-mode="pairwise">So sánh từng cặp</button>
+        <button data-mode="ahp">AHP</button>
+      </div>
+      <div id="wpanel"></div>
+      <div class="wsum" id="wsum"></div>
+      <div class="error" id="werr"></div>
+    </div>
+
+    <div class="card">
+      <h2>4. Phương pháp</h2>
+      <select id="method"></select>
+      <div class="muted" id="method-desc" style="margin-top:6px"></div>
+      <div class="row hidden" id="norm-row" style="grid-template-columns: 110px 1fr">
+        <span>Chuẩn hóa</span>
+        <select id="normalization">
+          <option value="linear">Tuyến tính: r = x / max</option>
+          <option value="vector">Vectơ: r = x / √Σx²</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button class="primary" id="run">Xếp hạng</button>
+        <button class="secondary" id="compare">So sánh mọi phương pháp</button>
+      </div>
       <div class="error" id="err"></div>
     </div>
 
@@ -89,6 +155,14 @@
       <h2>Kết quả</h2>
       <div id="result" class="muted">Chọn ít nhất 2 phòng rồi bấm “Xếp hạng”.</div>
     </div>
+    <div class="card hidden" id="sens-card">
+      <h2>Phân tích độ nhạy</h2>
+      <div id="sens"></div>
+    </div>
+    <div class="card hidden" id="cmp-card">
+      <h2>So sánh các phương pháp</h2>
+      <div id="cmp"></div>
+    </div>
     <div class="card">
       <h2>Lần chạy gần đây</h2>
       <ul class="history" id="history"><li class="muted">Chưa có.</li></ul>
@@ -98,15 +172,30 @@
 
 <script>
 const $ = (s) => document.querySelector(s);
-const fmt = (x, d = 4) => Number(x).toFixed(d).replace(".", ",");
+const fmt = (x, d = 4) => (x === null || x === undefined) ? "—" : Number(x).toFixed(d).replace(".", ",");
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let criteria = [], gyms = [];
-const raw = {};  // giá trị thanh trượt 1..10 theo code
+const DIR_TEXT = { cost: "càng thấp càng tốt", benefit: "càng cao càng tốt", target: "càng gần lý tưởng càng tốt" };
+const DEFAULT_RAW = { price: 6, distance: 5, equipment: 4, hours: 2, rating: 3 };
+const SAATY = [[9,"hơn tuyệt đối (9)"],[7,"hơn rất nhiều (7)"],[5,"hơn nhiều (5)"],[3,"hơn (3)"],[1,"ngang (1)"],
+               [1/3,"kém hơn (1/3)"],[1/5,"kém nhiều (1/5)"],[1/7,"kém rất nhiều (1/7)"],[1/9,"kém tuyệt đối (1/9)"]];
+
+let criteria = [], gyms = [], methods = [];
+const state = {
+  used: [],            // mã tiêu chí dùng để xếp hạng
+  mode: "direct",
+  raw: {},             // thanh trượt 0..10
+  order: [],           // theo thứ tự, quan trọng nhất trước
+  pair: {},            // "a|b" -> "a" | "b" | "="
+  ahp: {},             // "a|b" -> giá trị Saaty của a so với b
+  weights: {},         // trọng số cuối cùng, tổng = 1
+  ahpInfo: null,
+  lastRunId: null,
+};
+const crit = (code) => criteria.find((c) => c.code === code);
+const label = (c, v) => c.scale && c.scale.length ? (c.scale[v - 1] ?? v) : v;
 
 async function api(path, opts = {}) {
-  const res = await fetch("/api" + path, {
-    headers: { "Content-Type": "application/json" }, ...opts,
-  });
+  const res = await fetch("/api" + path, { headers: { "Content-Type": "application/json" }, ...opts });
   const body = res.status === 204 ? null : await res.json();
   if (!res.ok) {
     const d = body && body.detail;
@@ -116,136 +205,355 @@ async function api(path, opts = {}) {
   return body;
 }
 
-function normalizedWeights() {
-  const total = criteria.reduce((s, c) => s + raw[c.code], 0);
-  const out = {};
-  criteria.forEach((c) => { if (raw[c.code] > 0) out[c.code] = raw[c.code] / total; });
-  // Làm tròn 4 chữ số rồi bù sai số vào tiêu chí cuối để tổng đúng bằng 1.
-  const keys = Object.keys(out);
-  let acc = 0;
-  keys.forEach((k, i) => {
-    out[k] = i < keys.length - 1 ? Math.round(out[k] * 1e4) / 1e4 : Math.round((1 - acc) * 1e4) / 1e4;
-    acc += out[k];
-  });
-  return out;
-}
-
-function renderWeights() {
-  const w = normalizedWeights();
-  $("#weights").innerHTML = criteria.map((c) => `
-    <div class="w-row">
-      <div>${esc(c.name)} <span class="muted">(${esc(c.unit)})</span><br><span class="tag ${c.direction}">${c.direction === "cost" ? "càng thấp càng tốt" : "càng cao càng tốt"}</span></div>
-      <input type="range" min="0" max="10" step="1" value="${raw[c.code]}" data-code="${c.code}" aria-label="${esc(c.name)}">
-      <div class="w-val">${w[c.code] ? fmt(w[c.code], 2) : "0"}</div>
-    </div>`).join("");
-  $("#weights").querySelectorAll("input").forEach((el) => el.addEventListener("input", (e) => {
-    raw[e.target.dataset.code] = Number(e.target.value);
-    if (!Object.values(raw).some((v) => v > 0)) raw[e.target.dataset.code] = 1;
-    renderWeights();
-  }));
-}
-
+/* ---------- 1. Gym ---------- */
 function renderGyms() {
   if (!gyms.length) { $("#gyms").innerHTML = "Chưa có phòng gym. Chạy <code>python manage.py seed_demo</code>."; return; }
   const checked = new Set([...document.querySelectorAll("#gyms input:checked")].map((e) => Number(e.value)));
   const first = checked.size === 0;
   $("#gyms").innerHTML = gyms.map((g) => `
-    <label class="gym">
-      <input type="checkbox" value="${g.id}" ${first || checked.has(g.id) ? "checked" : ""}>
+    <label class="gym"><input type="checkbox" value="${g.id}" ${first || checked.has(g.id) ? "checked" : ""}>
       <span><strong>${esc(g.name)}</strong>
-        <small>${criteria.map((c) => `${esc(c.name)}: ${g.scores[c.code] ?? "—"}`).join(" · ")}</small></span>
+        <small>${criteria.map((c) => `${esc(c.name)}: ${g.scores[c.code] !== undefined ? esc(label(c, g.scores[c.code])) : "—"}`).join(" · ")}</small>
+        ${(() => { const miss = criteria.filter((c) => g.scores[c.code] === undefined); return miss.length
+          ? `<small style="color:var(--bad)">Thiếu: ${miss.map((c) => esc(c.name)).join(", ")}. Không dùng được các tiêu chí này khi chọn phòng này.</small>` : ""; })()}</span>
     </label>`).join("");
 }
 
-function renderAddForm() {
-  $("#add-form").innerHTML = `
-    <div class="full"><label>Tên</label><input name="name" required maxlength="120"></div>
-    <div class="full"><label>Địa chỉ</label><input name="address" maxlength="255"></div>
-    ${criteria.map((c) => `<div><label>${esc(c.name)} (${esc(c.unit)})</label>
-      <input name="${c.code}" type="number" step="any" min="0.0001" required></div>`).join("")}
-    <div class="full"><button class="primary" type="submit">Thêm</button></div>`;
+/* ---------- 2. Lọc ---------- */
+function renderThresholds() {
+  $("#thresholds").innerHTML = criteria.map((c) => {
+    const op = c.direction === "cost" ? "≤" : c.direction === "benefit" ? "≥" : `lệch khỏi ${c.target_value} tối đa`;
+    const input = c.scale && c.scale.length
+      ? `<select data-th="${c.code}">${c.scale.map((s, i) => `<option value="${i + 1}">${esc(s)}</option>`).join("")}</select>`
+      : `<input type="number" step="any" min="0" data-th="${c.code}" placeholder="ngưỡng">`;
+    return `<div class="row th"><input type="checkbox" data-th-on="${c.code}" aria-label="Lọc theo ${esc(c.name)}">
+      <span>${esc(c.name)} <span class="muted">${op} (${esc(c.unit)})</span></span>${input}</div>`;
+  }).join("");
 }
 
+function screening() {
+  const thresholds = {};
+  for (const c of criteria) {
+    if (!document.querySelector(`[data-th-on="${c.code}"]`).checked) continue;
+    const v = document.querySelector(`[data-th="${c.code}"]`).value;
+    if (v === "") throw new Error(`Nhập ngưỡng cho ${c.name} hoặc bỏ chọn tiêu chí đó.`);
+    thresholds[c.code] = Number(v);
+  }
+  const mode = $("#screen-mode").value;
+  const remove_dominated = $("#remove-dominated").checked;
+  if (!Object.keys(thresholds).length && !remove_dominated) return null;
+  const s = { thresholds, mode, remove_dominated };
+  if (mode === "sequential") s.order = Object.keys(thresholds);
+  return s;
+}
+
+/* ---------- 3. Trọng số ---------- */
+function renderUsed() {
+  $("#used").innerHTML = criteria.map((c) => `<label><input type="checkbox" data-used="${c.code}" ${state.used.includes(c.code) ? "checked" : ""}>
+    ${esc(c.name)} <span class="tag ${c.direction}">${DIR_TEXT[c.direction]}</span></label>`).join("");
+  $("#used").querySelectorAll("input").forEach((el) => el.addEventListener("change", () => {
+    const code = el.dataset.used;
+    if (el.checked) { state.used.push(code); state.order.push(code); if (!state.raw[code]) state.raw[code] = 5; }
+    else {
+      if (state.used.length === 1) { el.checked = true; return; }
+      state.used = state.used.filter((x) => x !== code); state.order = state.order.filter((x) => x !== code);
+    }
+    state.used.sort((a, b) => criteria.findIndex((c) => c.code === a) - criteria.findIndex((c) => c.code === b));
+    renderWeightPanel();
+  }));
+}
+
+function pairs() {
+  const out = [];
+  for (let i = 0; i < state.used.length; i++) for (let j = i + 1; j < state.used.length; j++) out.push([state.used[i], state.used[j]]);
+  return out;
+}
+
+function renderWeightPanel() {
+  $("#werr").textContent = "";
+  const p = $("#wpanel");
+  if (state.mode === "direct") {
+    p.innerHTML = `<div class="muted">Kéo thanh trượt; trọng số được chia lại để tổng bằng 1.</div>` + state.used.map((code) => {
+      const c = crit(code);
+      return `<div class="row"><div>${esc(c.name)}</div>
+        <input type="range" min="0" max="10" step="1" value="${state.raw[code] ?? 5}" data-raw="${code}" aria-label="${esc(c.name)}">
+        <div class="num" data-rawv="${code}"></div></div>`;
+    }).join("");
+    p.querySelectorAll("input").forEach((el) => el.addEventListener("input", () => { state.raw[el.dataset.raw] = Number(el.value); updateWeights(); }));
+  } else if (state.mode === "rank") {
+    p.innerHTML = `<div class="muted">Xếp từ quan trọng nhất xuống. Trọng số w = (n − hạng + 1) / Σ.</div>` + state.order.map((code, i) => `
+      <div class="order-item"><span class="n">${i + 1}.</span><span class="name">${esc(crit(code).name)}</span>
+        <button class="small" data-up="${i}" ${i === 0 ? "disabled" : ""} aria-label="Lên">↑</button>
+        <button class="small" data-down="${i}" ${i === state.order.length - 1 ? "disabled" : ""} aria-label="Xuống">↓</button></div>`).join("");
+    p.querySelectorAll("[data-up],[data-down]").forEach((b) => b.addEventListener("click", () => {
+      const i = Number(b.dataset.up ?? b.dataset.down), j = b.dataset.up !== undefined ? i - 1 : i + 1;
+      [state.order[i], state.order[j]] = [state.order[j], state.order[i]];
+      renderWeightPanel();
+    }));
+  } else if (state.mode === "pairwise") {
+    p.innerHTML = `<div class="muted">Với mỗi cặp, chọn tiêu chí quan trọng hơn. Trọng số w = (1 + số lần hơn) / Σ.</div>` + pairs().map(([a, b]) => {
+      const k = `${a}|${b}`, v = state.pair[k] ?? "=";
+      return `<div class="pair"><span class="r">${esc(crit(a).name)}</span>
+        <select data-pair="${k}"><option value="a" ${v === "a" ? "selected" : ""}>← quan trọng hơn</option>
+          <option value="=" ${v === "=" ? "selected" : ""}>ngang nhau</option>
+          <option value="b" ${v === "b" ? "selected" : ""}>quan trọng hơn →</option></select>
+        <span>${esc(crit(b).name)}</span></div>`;
+    }).join("");
+    p.querySelectorAll("select").forEach((s) => s.addEventListener("change", () => { state.pair[s.dataset.pair] = s.value; updateWeights(); }));
+  } else {
+    p.innerHTML = `<div class="muted">Tiêu chí bên trái so với bên phải, theo thang Saaty. Trọng số = trung bình nhân từng dòng, chuẩn hóa.</div>` + pairs().map(([a, b]) => {
+      const k = `${a}|${b}`, v = state.ahp[k] ?? 1;
+      return `<div class="pair"><span class="r">${esc(crit(a).name)}</span>
+        <select data-ahp="${k}">${SAATY.map(([x, t]) => `<option value="${x}" ${Math.abs(x - v) < 1e-9 ? "selected" : ""}>${t}</option>`).join("")}</select>
+        <span>${esc(crit(b).name)}</span></div>`;
+    }).join("");
+    p.querySelectorAll("select").forEach((s) => s.addEventListener("change", () => { state.ahp[s.dataset.ahp] = Number(s.value); updateWeights(); }));
+  }
+  updateWeights();
+}
+
+function roundToOne(w) {
+  // Làm tròn 6 chữ số rồi bù sai số vào tiêu chí cuối để tổng đúng bằng 1.
+  const keys = Object.keys(w); let acc = 0; const out = {};
+  keys.forEach((k, i) => { out[k] = i < keys.length - 1 ? Math.round(w[k] * 1e6) / 1e6 : Math.round((1 - acc) * 1e6) / 1e6; acc += out[k]; });
+  return out;
+}
+
+let wTimer = null;
+async function updateWeights() {
+  $("#werr").textContent = "";
+  state.ahpInfo = null;
+  try {
+    if (state.mode === "direct") {
+      const pos = state.used.filter((c) => (state.raw[c] ?? 0) > 0);
+      if (!pos.length) throw new Error("Cần ít nhất một tiêu chí có trọng số > 0.");
+      const total = pos.reduce((s, c) => s + state.raw[c], 0);
+      state.weights = roundToOne(Object.fromEntries(pos.map((c) => [c, state.raw[c] / total])));
+      state.used.forEach((c) => { const el = document.querySelector(`[data-rawv="${c}"]`); if (el) el.textContent = state.weights[c] ? fmt(state.weights[c], 2) : "0"; });
+    } else if (state.mode === "rank") {
+      state.weights = roundToOne((await api("/weights/rank", { method: "POST", body: JSON.stringify({ order: state.order }) })).weights);
+    } else if (state.mode === "pairwise") {
+      const n = state.used.length, prefer = state.used.map(() => Array(n).fill(false));
+      pairs().forEach(([a, b]) => {
+        const v = state.pair[`${a}|${b}`] ?? "=", i = state.used.indexOf(a), j = state.used.indexOf(b);
+        if (v === "a") prefer[i][j] = true; if (v === "b") prefer[j][i] = true;
+      });
+      state.weights = roundToOne((await api("/weights/pairwise", { method: "POST", body: JSON.stringify({ codes: state.used, prefer }) })).weights);
+    } else {
+      const n = state.used.length, m = state.used.map((_, i) => state.used.map((_, j) => i === j ? 1 : null));
+      pairs().forEach(([a, b]) => { const v = state.ahp[`${a}|${b}`] ?? 1, i = state.used.indexOf(a), j = state.used.indexOf(b); m[i][j] = v; m[j][i] = 1 / v; });
+      const r = await api("/weights/ahp", { method: "POST", body: JSON.stringify({ codes: state.used, matrix: m }) });
+      state.weights = roundToOne(r.weights); state.ahpInfo = r;
+    }
+  } catch (e) { $("#werr").textContent = e.message; }
+  renderWeightSummary();
+}
+
+function renderWeightSummary() {
+  const ws = Object.entries(state.weights);
+  let html = `<strong>Trọng số dùng:</strong> ` + ws.map(([c, w]) => `<span>${esc(crit(c).name)} ${fmt(w, 2)}</span>`).join("");
+  if (state.ahpInfo) {
+    const r = state.ahpInfo;
+    html += `<div class="${r.consistent ? "muted" : "note"}">λmax = ${fmt(r.lambda_max, 3)}, CR = ${fmt(r.cr, 3)}. ${r.consistent
+      ? "Bảng so sánh nhất quán (CR < 0,1)." : "CR ≥ 0,1: các so sánh đang mâu thuẫn nhau (ví dụ A > B, B > C nhưng C > A). Nên sửa lại trước khi dùng."}</div>`;
+  }
+  $("#wsum").innerHTML = html;
+}
+
+/* ---------- 4. Phương pháp ---------- */
+function renderMethods() {
+  $("#method").innerHTML = methods.map((m) => `<option value="${m.code}">${esc(m.label)}</option>`).join("");
+  const sync = () => {
+    const m = methods.find((x) => x.code === $("#method").value);
+    $("#method-desc").textContent = m.description;
+    $("#norm-row").classList.toggle("hidden", !["saw", "maximax", "maximin"].includes(m.code));
+  };
+  $("#method").addEventListener("change", sync); sync();
+}
+
+function payload() {
+  const ids = [...document.querySelectorAll("#gyms input:checked")].map((e) => Number(e.value));
+  if (ids.length < 2) throw new Error("Chọn ít nhất 2 phòng gym.");
+  if (!Object.keys(state.weights).length) throw new Error("Chưa có trọng số hợp lệ.");
+  const body = { gym_ids: ids, weights: state.weights, method: $("#method").value, normalization: $("#normalization").value };
+  const s = screening(); if (s) body.screening = s;
+  return body;
+}
+
+/* ---------- Kết quả ---------- */
+const STEP_TITLES = {
+  raw: "Ma trận gốc", prepared: "Đổi hướng thuộc tính (giá → 1/x, không đơn điệu → exp(−z²/2))",
+  normalized: "Chuẩn hóa", weighted: "Nhân trọng số",
+};
+
+function matrixTable(title, rows, s, d = 4) {
+  return `<div class="step"><h3>${title}</h3><table><tr><th class="l">Phòng</th>${s.codes.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>
+    ${rows.map((row, i) => `<tr><td class="l">${esc(s.gyms[i])}</td>${row.map((x) => `<td>${fmt(x, d)}</td>`).join("")}</tr>`).join("")}</table></div>`;
+}
+function squareTable(title, m, names, d = 4) {
+  return `<div class="step"><h3>${title}</h3><table><tr><th class="l">p \\ q</th>${names.map((n) => `<th>${esc(n)}</th>`).join("")}</tr>
+    ${m.map((row, i) => `<tr><td class="l">${esc(names[i])}</td>${row.map((x) => `<td>${x === null ? "" : fmt(x, d)}</td>`).join("")}</tr>`).join("")}</table></div>`;
+}
+
+function renderSteps(s) {
+  let h = matrixTable(STEP_TITLES.raw, s.raw, s, 2);
+  if (s.directions.some((d) => d !== "benefit") && s.prepared) h += matrixTable(STEP_TITLES.prepared, s.prepared, s, 4);
+  if (s.normalized) h += matrixTable(STEP_TITLES.normalized, s.normalized, s);
+  if (s.weighted) h += matrixTable(STEP_TITLES.weighted, s.weighted, s);
+  if (s.method === "topsis") {
+    h += `<div class="step"><h3>Giải pháp lý tưởng</h3><table><tr><th class="l"></th>${s.codes.map((c, j) => `<th>${esc(c)} (${s.benefit[j] || s.directions[j] === "target" ? "max" : "min"})</th>`).join("")}</tr>
+      <tr><td class="l">A* tốt nhất</td>${s.best.map((x) => `<td>${fmt(x)}</td>`).join("")}</tr>
+      <tr><td class="l">A− xấu nhất</td>${s.worst.map((x) => `<td>${fmt(x)}</td>`).join("")}</tr></table></div>
+      <div class="muted step">S* là khoảng cách tới A*, S− là khoảng cách tới A−, C* = S− / (S* + S−).</div>`;
+  }
+  if (s.method === "electre") {
+    h += squareTable("Chỉ số phù hợp Cpq", s.concordance, s.gyms) + squareTable("Chỉ số không phù hợp Dpq", s.discordance, s.gyms);
+    h += `<div class="step muted">Ngưỡng C = ${fmt(s.c_threshold)}, D = ${fmt(s.d_threshold)} (trung bình các chỉ số). Ap trội Aq nếu Cpq ≥ C và Dpq < D.<br>
+      Các cạnh trội: ${s.edges.length ? s.edges.map(([a, b]) => `${esc(a)} → ${esc(b)}`).join(", ") : "không có"}.<br>
+      Lõi: {${s.kernel.map(esc).join(", ")}}${s.kernel_complete ? "" : " (một số phòng ngoài lõi không bị phòng nào trong lõi trội: lõi chưa đầy đủ)"}.</div>`;
+  }
+  if (s.method === "promethee") {
+    h += squareTable("Độ ưa thích π(a, b)", s.pi, s.gyms);
+    const rel = { P: "hơn", "P-": "kém", I: "ngang", R: "không so sánh được" };
+    h += `<div class="step"><h3>PROMETHEE I (xếp hạng một phần)</h3><ul class="removed">${s.promethee_i.map((r) => `<li>${esc(r.a)} ${rel[r.relation]} ${esc(r.b)}</li>`).join("")}</ul></div>`;
+  }
+  if (s.method === "maximax" || s.method === "maximin") {
+    h += `<div class="muted step">${s.method === "maximax" ? "Mỗi phòng lấy giá trị chuẩn hóa lớn nhất của nó; chọn phòng có giá trị đó lớn nhất." : "Mỗi phòng lấy giá trị chuẩn hóa nhỏ nhất của nó; chọn phòng có giá trị đó lớn nhất."} Phương pháp này không dùng trọng số.</div>`;
+  }
+  return h;
+}
+
+function screeningLog(log) {
+  if (!log || !log.length) return "";
+  return `<div class="removed"><strong>Lọc trước:</strong><ul>${log.map((st) => `<li>${esc(st.step)}: ${st.removed.length
+    ? st.removed.map((r) => `<b>${esc(r.name)}</b> (${esc(r.reason)})`).join("; ") : "không loại phòng nào"}${st.note ? ` <i>(${esc(st.note)})</i>` : ""}</li>`).join("")}</ul></div>`;
+}
+
+const SCORE_LABEL = { topsis: "C*", saw: "d", electre: "Lõi", promethee: "φ", maximax: "max r", maximin: "min r" };
+
 function renderResult(run) {
-  const r = run.ranking, s = run.steps;
-  const top = r[0], second = r[1];
-  const close = second && (top.closeness - second.closeness) < 0.05;
-  const head = s.codes.map((c) => `<th>${esc(c)}</th>`).join("");
-  const matrix = (title, rows, d) => `<div class="step"><h3>${title}</h3><table>
-      <tr><th class="l">Phòng</th>${head}</tr>
-      ${rows.map((row, i) => `<tr><td class="l">${esc(s.gyms[i])}</td>${row.map((x) => `<td>${fmt(x, d)}</td>`).join("")}</tr>`).join("")}
-    </table></div>`;
+  state.lastRunId = run.id;
+  const r = run.ranking, s = run.steps, m = run.method;
+  const label = methods.find((x) => x.code === m)?.label ?? m;
+  let extraHead = "", extraCell = () => "";
+  if (m === "topsis") { extraHead = "<th>S*</th><th>S−</th>"; extraCell = (x) => `<td>${fmt(x.s_plus)}</td><td>${fmt(x.s_minus)}</td>`; }
+  if (m === "promethee") { extraHead = "<th>φ+</th><th>φ−</th>"; extraCell = (x) => `<td>${fmt(x.details.phi_plus)}</td><td>${fmt(x.details.phi_minus)}</td>`; }
+  if (m === "electre") { extraHead = `<th class="l">Trội hơn</th>`; extraCell = (x) => `<td class="l">${esc((x.details.dominates || []).join(", ") || "—")}</td>`; }
+  const scoreCell = (x) => m === "electre" ? (x.details.in_kernel ? "trong lõi" : "ngoài lõi") : fmt(x.score);
+  const bar = (x) => (m === "topsis" || m === "saw" || m === "maximax" || m === "maximin") && x.score !== null
+    ? `<div class="barbox"><div class="bar" style="width:${Math.max(0, Math.min(1, x.score)) * 100}%"></div></div>` : "";
+  const top = r[0], second = r.find((x) => x.rank > 1);
+  const close = m === "topsis" && second && top.score !== null && (top.score - second.score) < 0.05;
+  const tie = r.filter((x) => x.rank === 1).length > 1;
+
   $("#result").className = "";
   $("#result").innerHTML = `
-    <table>
-      <tr><th>Hạng</th><th class="l">Phòng gym</th><th>S*</th><th>S-</th><th>C*</th><th class="l"></th></tr>
-      ${r.map((x) => `<tr class="${x.rank === 1 ? "win" : ""}">
-        <td>${x.rank}</td><td class="l">${esc(x.gym.name)}</td>
-        <td>${fmt(x.s_plus)}</td><td>${fmt(x.s_minus)}</td><td>${fmt(x.closeness)}</td>
-        <td class="l"><div class="barbox"><div class="bar" style="width:${(x.closeness * 100).toFixed(1)}%"></div></div></td>
-      </tr>`).join("")}
+    <div class="muted">Phương pháp: <strong>${esc(label)}</strong></div>
+    ${screeningLog(run.screening_log)}
+    <table style="margin-top:8px">
+      <tr><th>Hạng</th><th class="l">Phòng gym</th><th>${SCORE_LABEL[m]}</th>${extraHead}<th class="l"></th></tr>
+      ${r.map((x) => `<tr class="${x.rank === 1 ? "win" : ""}"><td>${x.rank}</td><td class="l">${esc(x.gym.name)}</td>
+        <td style="white-space:nowrap">${scoreCell(x)}</td>${extraCell(x)}<td class="l">${bar(x)}</td></tr>`).join("")}
     </table>
-    <div class="muted" style="margin-top:8px">C* càng gần 1 càng tốt. Thứ hạng chỉ đúng trong tập phòng đã chọn: thêm hoặc bớt phòng có thể đổi thứ tự.</div>
-    ${close ? `<div class="note">${esc(top.gym.name)} và ${esc(second.gym.name)} chỉ chênh ${fmt(top.closeness - second.closeness, 3)} điểm C*. Thử đổi trọng số để xem kết quả có giữ nguyên không.</div>` : ""}
-    ${run.electre.note ? `<div class="note">${esc(run.electre.note)}</div>` : ""}
-    <div class="muted" style="margin-top:8px">Kiểm tra chéo ELECTRE (ngưỡng C = ${run.electre.c_threshold}, D = ${run.electre.d_threshold}): lõi {${run.electre.kernel.map(esc).join(", ")}}.</div>
-    <details><summary>Vì sao ra kết quả này? (5 bước TOPSIS)</summary>
-      ${matrix("Ma trận gốc", s.raw, 2)}
-      ${matrix("Bước 1: chuẩn hóa", s.normalized, 4)}
-      ${matrix("Bước 2: nhân trọng số", s.weighted, 4)}
-      <div class="step"><h3>Bước 3: giải pháp lý tưởng</h3><table>
-        <tr><th class="l"></th>${s.codes.map((c, j) => `<th>${esc(c)} (${s.benefit[j] ? "max" : "min"})</th>`).join("")}</tr>
-        <tr><td class="l">A* tốt nhất</td>${s.best.map((x) => `<td>${fmt(x)}</td>`).join("")}</tr>
-        <tr><td class="l">A- xấu nhất</td>${s.worst.map((x) => `<td>${fmt(x)}</td>`).join("")}</tr>
-      </table></div>
-      <div class="muted step">Bước 4–5: S* là khoảng cách tới A*, S- là khoảng cách tới A-, C* = S- / (S* + S-). Xem bảng trên.</div>
-    </details>`;
+    <div class="muted" style="margin-top:8px">Thứ hạng chỉ đúng trong tập phòng đã chọn: thêm hoặc bớt phòng có thể đổi thứ tự.
+      ${m === "electre" ? "ELECTRE chỉ chia trong lõi / ngoài lõi; thứ tự ngoài lõi theo số phòng bị trội trừ số phòng trội nó." : ""}</div>
+    ${tie ? `<div class="note">Có ${r.filter((x) => x.rank === 1).length} phòng cùng hạng 1. Thử thêm tiêu chí hoặc đổi phương pháp để phân biệt.</div>` : ""}
+    ${close ? `<div class="note">${esc(top.gym.name)} và ${esc(second.gym.name)} chỉ chênh ${fmt(top.score - second.score, 3)} điểm C*. Xem phân tích độ nhạy bên dưới.</div>` : ""}
+    ${run.electre && run.electre.note ? `<div class="note">${esc(run.electre.note)}</div>` : ""}
+    ${run.electre ? `<div class="muted" style="margin-top:8px">Kiểm tra chéo ELECTRE (ngưỡng C = ${fmt(run.electre.c_threshold, 2)}, D = ${fmt(run.electre.d_threshold, 2)}): lõi {${run.electre.kernel.map(esc).join(", ")}}.</div>` : ""}
+    ${r.length > 1 ? `<details><summary>Vì sao ra kết quả này?</summary>${renderSteps(s)}</details>` : ""}
+    ${r.length > 1 && m !== "maximax" && m !== "maximin" ? `<div class="actions"><button class="secondary" id="sens-btn">Phân tích độ nhạy</button></div>` : ""}`;
+  $("#sens-card").classList.add("hidden");
+  const b = $("#sens-btn"); if (b) b.addEventListener("click", () => loadSensitivity(run.id));
+}
+
+async function loadSensitivity(id) {
+  $("#sens-card").classList.remove("hidden");
+  $("#sens").innerHTML = `<div class="muted">Đang tính…</div>`;
+  try {
+    const s = await api(`/decisions/${id}/sensitivity`);
+    $("#sens").innerHTML = `<div class="muted">Hạng 1 hiện tại: <strong>${esc(s.winners.join(", "))}</strong>.
+      Mỗi dòng: tăng hoặc giảm trọng số một tiêu chí (các tiêu chí khác giữ tỉ lệ), hạng 1 giữ nguyên trong vùng xanh.</div>
+      <table style="margin-top:8px"><tr><th class="l">Tiêu chí</th><th>Hiện tại</th><th class="l">Vùng giữ nguyên</th><th class="l">Khi ra khỏi vùng</th></tr>
+      ${s.criteria.map((c) => `<tr><td class="l">${esc(crit(c.code)?.name ?? c.code)}</td><td>${fmt(c.weight, 2)}</td>
+        <td class="l"><div class="range"><div class="in" style="left:${c.stable_from * 100}%;width:${(c.stable_to - c.stable_from) * 100}%"></div>
+          <div class="cur" style="left:${c.weight * 100}%"></div></div><span class="muted">${fmt(c.stable_from, 2)} – ${fmt(c.stable_to, 2)}</span></td>
+        <td class="l muted">${[c.below ? `≤ ${fmt(c.below.weight, 2)}: ${esc(c.below.winners.join(", "))}` : "", c.above ? `≥ ${fmt(c.above.weight, 2)}: ${esc(c.above.winners.join(", "))}` : ""].filter(Boolean).join("<br>") || "không đổi trong cả khoảng 0–1"}</td></tr>`).join("")}
+      </table>`;
+  } catch (e) { $("#sens").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+}
+
+function renderCompare(c) {
+  $("#cmp-card").classList.remove("hidden");
+  const names = [...new Set(c.methods.flatMap((m) => m.ranking.map((r) => r.gym.name)))];
+  const rankOf = (m, n) => m.ranking.find((r) => r.gym.name === n)?.rank;
+  const winsCount = Object.fromEntries(names.map((n) => [n, c.methods.filter((m) => m.winners.includes(n)).length]));
+  const best = Math.max(...Object.values(winsCount));
+  $("#cmp").innerHTML = `${screeningLog(c.screening_log)}
+    <table><tr><th class="l">Phòng</th>${c.methods.map((m) => `<th>${esc(m.label)}</th>`).join("")}<th>Số lần hạng 1</th></tr>
+    ${names.map((n) => `<tr><td class="l">${esc(n)}</td>${c.methods.map((m) => `<td class="${rankOf(m, n) === 1 ? "win" : ""}">${rankOf(m, n) ?? "—"}</td>`).join("")}
+      <td class="${winsCount[n] === best ? "win" : ""}">${winsCount[n]}/${c.methods.length}</td></tr>`).join("")}</table>
+    <div class="muted" style="margin-top:8px">Ô tô màu là hạng 1. Các phương pháp khác nhau ở chỗ có cho bù trừ giữa tiêu chí hay không:
+      Tích hợp và TOPSIS cho bù trừ, ELECTRE hạn chế bù trừ, Maximax và Maximin bỏ qua trọng số.</div>`;
 }
 
 async function loadHistory() {
   const items = await api("/decisions?limit=8");
   $("#history").innerHTML = items.length ? items.map((h) => `
-    <li><button class="link" data-id="${h.id}">#${h.id} · ${esc(h.winner)} thắng</button>
+    <li><button class="link" data-id="${h.id}">#${h.id} · ${esc(methods.find((m) => m.code === h.method)?.label ?? h.method)} · ${esc(h.winner)}</button>
         <span class="muted">${h.n_gyms} phòng · ${new Date(h.created_at).toLocaleString("vi-VN")}</span></li>`).join("")
     : `<li class="muted">Chưa có.</li>`;
-  $("#history").querySelectorAll("button").forEach((b) => b.addEventListener("click", async () => {
-    renderResult(await api(`/decisions/${b.dataset.id}`));
-  }));
+  $("#history").querySelectorAll("button").forEach((b) => b.addEventListener("click", async () => renderResult(await api(`/decisions/${b.dataset.id}`))));
 }
 
-$("#run").addEventListener("click", async () => {
-  $("#err").textContent = "";
-  const ids = [...document.querySelectorAll("#gyms input:checked")].map((e) => Number(e.value));
-  if (ids.length < 2) { $("#err").textContent = "Chọn ít nhất 2 phòng gym."; return; }
-  $("#run").disabled = true;
-  try {
-    const run = await api("/decisions", { method: "POST", body: JSON.stringify({ gym_ids: ids, weights: normalizedWeights() }) });
-    renderResult(await api(`/decisions/${run.id}`));
-    loadHistory();
-  } catch (e) { $("#err").textContent = e.message; }
-  finally { $("#run").disabled = false; }
+/* ---------- Thêm phòng ---------- */
+function renderAddForm() {
+  $("#add-form").innerHTML = `
+    <div class="full"><label>Tên</label><input name="name" required maxlength="120"></div>
+    <div class="full"><label>Địa chỉ</label><input name="address" maxlength="255"></div>
+    ${criteria.map((c) => `<div><label>${esc(c.name)} (${esc(c.unit)})</label>${c.scale && c.scale.length
+      ? `<select name="${c.code}">${c.scale.map((s, i) => `<option value="${i + 1}">${esc(s)}</option>`).join("")}</select>`
+      : `<input name="${c.code}" type="number" step="any" min="0.0001" required>`}</div>`).join("")}
+    <div class="full"><button class="primary" type="submit" style="width:100%">Thêm</button></div>`;
+}
+
+/* ---------- Sự kiện ---------- */
+$("#wtabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  state.mode = b.dataset.mode;
+  $("#wtabs").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+  renderWeightPanel();
 });
 
+async function guarded(btn, fn) {
+  $("#err").textContent = ""; btn.disabled = true;
+  try { await fn(); } catch (e) { $("#err").textContent = e.message; } finally { btn.disabled = false; }
+}
+$("#run").addEventListener("click", () => guarded($("#run"), async () => {
+  const run = await api("/decisions", { method: "POST", body: JSON.stringify(payload()) });
+  renderResult(await api(`/decisions/${run.id}`)); loadHistory();
+}));
+$("#compare").addEventListener("click", () => guarded($("#compare"), async () => {
+  renderCompare(await api("/decisions/compare", { method: "POST", body: JSON.stringify(payload()) }));
+}));
 $("#add-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  $("#add-err").textContent = "";
-  const f = new FormData(e.target);
-  const scores = {};
+  e.preventDefault(); $("#add-err").textContent = "";
+  const f = new FormData(e.target), scores = {};
   criteria.forEach((c) => { scores[c.code] = Number(f.get(c.code)); });
   try {
     await api("/gyms", { method: "POST", body: JSON.stringify({ name: f.get("name"), address: f.get("address") || "", scores }) });
-    e.target.reset();
-    gyms = await api("/gyms");
-    renderGyms();
+    e.target.reset(); gyms = await api("/gyms"); renderGyms();
   } catch (err) { $("#add-err").textContent = err.message; }
 });
 
 (async function init() {
   try {
-    [criteria, gyms] = await Promise.all([api("/criteria"), api("/gyms")]);
-    const defaults = { price: 6, distance: 5, equipment: 4, hours: 2, rating: 3 };
-    criteria.forEach((c) => { raw[c.code] = defaults[c.code] ?? 5; });
-    renderWeights(); renderGyms(); renderAddForm(); loadHistory();
+    [criteria, gyms, methods] = await Promise.all([api("/criteria"), api("/gyms"), api("/methods")]);
+    state.used = criteria.filter((c) => DEFAULT_RAW[c.code] !== undefined).map((c) => c.code);
+    if (!state.used.length) state.used = criteria.map((c) => c.code);
+    state.order = [...state.used].sort((a, b) => (DEFAULT_RAW[b] ?? 0) - (DEFAULT_RAW[a] ?? 0));
+    criteria.forEach((c) => { state.raw[c.code] = DEFAULT_RAW[c.code] ?? 5; });
+    renderGyms(); renderThresholds(); renderUsed(); renderWeightPanel(); renderMethods(); renderAddForm(); loadHistory();
   } catch (e) { $("#gyms").textContent = "Không tải được dữ liệu: " + e.message; }
 })();
 </script>

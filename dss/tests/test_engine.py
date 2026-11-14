@@ -3,7 +3,7 @@ from django.test import SimpleTestCase
 
 from dss.engine.electre import concordance_discordance, electre, kernel
 from dss.engine.topsis import topsis
-from dss.services import rank_order
+from dss.engine.pipeline import rank_order
 
 
 class TopsisMatchesCourseExample(SimpleTestCase):

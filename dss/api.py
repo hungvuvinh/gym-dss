@@ -5,8 +5,12 @@ from django.shortcuts import get_object_or_404
 from ninja import NinjaAPI
 from ninja.renderers import JSONRenderer
 
+from .engine import weights as weights_engine
+from .engine.methods import METHODS
 from .models import Criterion, DecisionResult, DecisionRun, Gym, GymScore
 from .schemas import (
+    AhpWeightsIn,
+    CompareOut,
     CriterionOut,
     DecisionDetailOut,
     DecisionIn,
@@ -15,9 +19,23 @@ from .schemas import (
     ErrorOut,
     GymIn,
     GymOut,
+    MethodOut,
+    PairwiseWeightsIn,
+    RankWeightsIn,
     ScoresIn,
+    SensitivityOut,
+    WeightsOut,
 )
-from .services import DecisionError, electre_check, run_decision, steps_for
+from .services import (
+    DecisionError,
+    compare_methods,
+    criterion_checks,
+    electre_check,
+    run_decision,
+    sensitivity_for,
+    steps_for,
+)
+
 
 class UTF8Renderer(JSONRenderer):
     """Trả tiếng Việt nguyên dạng ("thiếu") thay vì "thi\\u1ebfu"."""
@@ -27,8 +45,8 @@ class UTF8Renderer(JSONRenderer):
 
 api = NinjaAPI(
     title="Gym DSS",
-    version="1.0.0",
-    description="Xếp hạng phòng gym bằng TOPSIS",
+    version="2.0.0",
+    description="Xếp hạng phòng gym: TOPSIS, Tích hợp, ELECTRE, PROMETHEE, Maximax, Maximin",
     renderer=UTF8Renderer(),
 )
 
@@ -61,9 +79,14 @@ def _write_scores(gym: Gym, scores: dict[str, float]) -> None:
     if unknown:
         raise DecisionError(f"tiêu chí không tồn tại: {', '.join(unknown)}")
     for code, value in scores.items():
+        criterion_checks(criteria[code], value)
         GymScore.objects.update_or_create(
             gym=gym, criterion=criteria[code], defaults={"value": value}
         )
+
+
+def _r(x, n=4):
+    return None if x is None else round(x, n)
 
 
 def _decision_out(run: DecisionRun) -> dict:
@@ -72,13 +95,17 @@ def _decision_out(run: DecisionRun) -> dict:
         "method": run.method,
         "created_at": run.created_at,
         "weights": run.weights,
+        "params": run.params or {},
+        "screening_log": run.screening_log or [],
         "ranking": [
             {
                 "rank": r.rank,
                 "gym": {"id": r.gym_id, "name": r.gym_name},
-                "s_plus": round(r.s_plus, 4),
-                "s_minus": round(r.s_minus, 4),
-                "closeness": round(r.closeness, 4),
+                "score": _r(r.score),
+                "s_plus": _r(r.s_plus),
+                "s_minus": _r(r.s_minus),
+                "closeness": _r(r.score) if run.method == "topsis" else None,
+                "details": {k: (_r(v) if isinstance(v, float) else v) for k, v in (r.details or {}).items()},
             }
             for r in run.results.all()
         ],
@@ -86,11 +113,35 @@ def _decision_out(run: DecisionRun) -> dict:
     }
 
 
-# ---------- criteria ----------
+def _codes_exist(codes):
+    found = set(Criterion.objects.filter(code__in=codes).values_list("code", flat=True))
+    unknown = [c for c in codes if c not in found]
+    if unknown:
+        raise DecisionError(f"tiêu chí không tồn tại: {', '.join(unknown)}")
+
+
+def _engine_call(fn, *args):
+    try:
+        return fn(*args)
+    except ValueError as e:
+        raise DecisionError(str(e)) from e
+
+
+# ---------- criteria, methods ----------
 
 @api.get("/criteria", response=list[CriterionOut], tags=["criteria"])
 def list_criteria(request):
-    return Criterion.objects.all()
+    return [
+        {"id": c.id, "code": c.code, "name": c.name, "unit": c.unit, "direction": c.direction,
+         "target_value": float(c.target_value) if c.target_value is not None else None, "scale": c.scale or []}
+        for c in Criterion.objects.all()
+    ]
+
+
+@api.get("/methods", response=list[MethodOut], tags=["decisions"])
+def list_methods(request):
+    return [{"code": code, "label": label, "description": desc, "uses_weights": code not in ("maximax", "maximin")}
+            for code, (label, _, desc) in METHODS.items()]
 
 
 # ---------- gyms ----------
@@ -130,22 +181,58 @@ def delete_gym(request, gym_id: int):
     return 204, None
 
 
+# ---------- weights ----------
+
+@api.post("/weights/rank", response={200: WeightsOut, 422: ErrorOut}, tags=["weights"])
+def weights_from_rank(request, payload: RankWeightsIn):
+    """Từ thứ tự quan trọng: w = (n − r + 1) / Σ."""
+    if len(set(payload.order)) != len(payload.order):
+        raise DecisionError("order không được trùng tiêu chí")
+    _codes_exist(payload.order)
+    w = weights_engine.from_rank(len(payload.order))
+    return 200, {"weights": dict(zip(payload.order, w))}
+
+
+@api.post("/weights/pairwise", response={200: WeightsOut, 422: ErrorOut}, tags=["weights"])
+def weights_from_pairwise(request, payload: PairwiseWeightsIn):
+    """Từ bảng so sánh hơn/không hơn: w = (1 + số lần hơn) / Σ."""
+    _codes_exist(payload.codes)
+    if len(payload.prefer) != len(payload.codes):
+        raise DecisionError("prefer phải có đúng một dòng cho mỗi tiêu chí")
+    w = _engine_call(weights_engine.from_pairwise, payload.prefer)
+    return 200, {"weights": dict(zip(payload.codes, w))}
+
+
+@api.post("/weights/ahp", response={200: WeightsOut, 422: ErrorOut}, tags=["weights"])
+def weights_from_ahp(request, payload: AhpWeightsIn):
+    """AHP: trung bình nhân từng dòng, chuẩn hóa; kèm CR để kiểm tra nhất quán (CR < 0,1)."""
+    _codes_exist(payload.codes)
+    if len(payload.matrix) != len(payload.codes):
+        raise DecisionError("matrix phải có đúng một dòng cho mỗi tiêu chí")
+    r = _engine_call(weights_engine.ahp_priorities, payload.matrix)
+    return 200, {"weights": dict(zip(payload.codes, r["weights"])), "lambda_max": r["lambda_max"],
+                 "ci": r["ci"], "cr": r["cr"], "consistent": r["consistent"]}
+
+
 # ---------- decisions ----------
 
 def _runs_qs():
     return DecisionRun.objects.prefetch_related(
-        Prefetch("results", queryset=DecisionResult.objects.order_by("rank", "s_plus", "id"))
+        Prefetch("results", queryset=DecisionResult.objects.order_by("rank", "id"))
     )
 
 
-@api.post(
-    "/decisions",
-    response={201: DecisionOut, 404: ErrorOut, 422: ErrorOut},
-    tags=["decisions"],
-)
+@api.post("/decisions", response={201: DecisionOut, 404: ErrorOut, 422: ErrorOut}, tags=["decisions"])
 def create_decision(request, payload: DecisionIn):
-    run = run_decision(payload.gym_ids, payload.weights, user=request.user)
+    run = run_decision(payload.gym_ids, payload.weights, payload.method, payload.params(),
+                       payload.screening_dict(), user=request.user)
     return 201, _decision_out(_runs_qs().get(pk=run.pk))
+
+
+@api.post("/decisions/compare", response={200: CompareOut, 404: ErrorOut, 422: ErrorOut}, tags=["decisions"])
+def compare_decision(request, payload: DecisionIn):
+    """Chạy cùng dữ liệu qua mọi phương pháp, không lưu. `method` trong body bị bỏ qua."""
+    return 200, compare_methods(payload.gym_ids, payload.weights, payload.params(), payload.screening_dict())
 
 
 @api.get("/decisions", response=list[DecisionListItem], tags=["decisions"])
@@ -155,8 +242,9 @@ def list_decisions(request, limit: int = 20):
     return [
         {
             "id": r.id,
+            "method": r.method,
             "created_at": r.created_at,
-            "winner": r.results.all()[0].gym_name if r.n else "",
+            "winner": ", ".join(x.gym_name for x in r.results.all() if x.rank == 1),
             "n_gyms": r.n,
         }
         for r in runs
@@ -167,3 +255,11 @@ def list_decisions(request, limit: int = 20):
 def get_decision(request, run_id: int):
     run = get_object_or_404(_runs_qs(), pk=run_id)
     return {**_decision_out(run), "steps": steps_for(run)}
+
+
+@api.get("/decisions/{run_id}/sensitivity", response=SensitivityOut, tags=["decisions"])
+def get_sensitivity(request, run_id: int, step: float = 0.01):
+    """Với mỗi tiêu chí: trọng số chạy trong khoảng nào thì nhóm hạng 1 vẫn giữ nguyên."""
+    step = min(max(step, 0.005), 0.1)
+    run = get_object_or_404(DecisionRun, pk=run_id)
+    return sensitivity_for(run, step)

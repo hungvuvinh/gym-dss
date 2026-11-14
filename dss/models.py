@@ -24,11 +24,17 @@ class Criterion(models.Model):
     class Direction(models.TextChoices):
         BENEFIT = "benefit", "Càng lớn càng tốt"
         COST = "cost", "Càng nhỏ càng tốt"
+        TARGET = "target", "Càng gần giá trị lý tưởng càng tốt"
 
     code = models.SlugField(max_length=32, unique=True)
     name = models.CharField(max_length=100)
     unit = models.CharField(max_length=32)
     direction = models.CharField(max_length=8, choices=Direction.choices)
+    # x0 của thuộc tính không đơn điệu (direction = target), ví dụ nhiệt độ lý tưởng 22 °C.
+    target_value = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
+    # Thuộc tính ngôn ngữ: danh sách nhãn từ tệ đến tốt, ví dụ ["kém", "trung bình", "tốt"].
+    # Điểm lưu trong gym_score là vị trí 1..k của nhãn. Rỗng = thuộc tính số.
+    scale = models.JSONField(default=list, blank=True)
     position = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
@@ -36,8 +42,12 @@ class Criterion(models.Model):
         ordering = ["position", "id"]
         constraints = [
             models.CheckConstraint(
-                condition=Q(direction__in=["benefit", "cost"]),
+                condition=Q(direction__in=["benefit", "cost", "target"]),
                 name="criterion_direction_valid",
+            ),
+            models.CheckConstraint(
+                condition=~Q(direction="target") | Q(target_value__isnull=False),
+                name="criterion_target_needs_value",
             ),
         ]
 
@@ -72,8 +82,13 @@ class DecisionRun(models.Model):
     )
     method = models.CharField(max_length=16, default="topsis")
     weights = models.JSONField()
-    # Bản chép ma trận thô tại lúc chạy. Giá phòng đổi sau đó không làm sai kết quả cũ.
+    # Tham số phương pháp (normalization, ngưỡng ELECTRE) và cấu hình lọc.
+    params = models.JSONField(default=dict, blank=True)
+    # Bản chép ma trận thô tại lúc chạy (mọi phòng ứng viên, trước khi lọc).
+    # Giá phòng đổi sau đó không làm sai kết quả cũ.
     input_snapshot = models.JSONField()
+    # Nhật ký lọc: phòng nào bị loại ở bước nào, vì sao.
+    screening_log = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -88,9 +103,12 @@ class DecisionResult(models.Model):
     # Xóa phòng gym không xóa lịch sử: gym thành NULL, tên vẫn còn trong gym_name.
     gym = models.ForeignKey(Gym, null=True, on_delete=models.SET_NULL)
     gym_name = models.CharField(max_length=120)
-    s_plus = models.FloatField()
-    s_minus = models.FloatField()
-    closeness = models.FloatField()
+    # Điểm của phương pháp: C* (TOPSIS), d (Tích hợp), φ (PROMETHEE), 1/0 trong lõi (ELECTRE)...
+    # NULL khi lọc xong chỉ còn một phòng.
+    score = models.FloatField(null=True)
+    s_plus = models.FloatField(null=True)   # chỉ TOPSIS
+    s_minus = models.FloatField(null=True)  # chỉ TOPSIS
+    details = models.JSONField(default=dict, blank=True)
     rank = models.PositiveSmallIntegerField()
 
     class Meta:

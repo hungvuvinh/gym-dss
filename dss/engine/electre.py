@@ -9,8 +9,11 @@ Các bước theo ví dụ "Cắt giảm ngân sách Khoa Thể dục" trong tà
 4. Chỉ số         C_kl = tổng w_j với j thuộc C(k,l)
                   D_kl = tổng |v_kj - v_lj| trên D(k,l) / tổng |v_kj - v_lj| trên mọi j
                   (dạng tổng như tài liệu, nên D_kl + D_lk = 1)
-5. Trội hơn       k -> l khi C_kl >= ngưỡng C và D_kl <= ngưỡng D. Lõi = các phương án
-                  không bị phương án nào còn lại trội hơn (xem kernel()).
+5. Trội hơn       ngưỡng C, D mặc định = trung bình các C_kl, D_kl (slide: "Tính C, D bằng
+                  trung bình các chỉ số"); k -> l khi C_kl >= C và D_kl < D (slide dùng dấu <).
+                  Lõi = các phương án không bị phương án nào còn lại trội hơn (xem kernel()).
+                  Khi không có hai phương án hòa nhau ở tiêu chí nào, C_kl + C_lk = 1 và
+                  D_kl + D_lk = 1, nên cả hai trung bình đúng bằng 0.5 như ví dụ trong tài liệu.
 """
 from dataclasses import dataclass
 from math import sqrt
@@ -28,6 +31,8 @@ class ElectreResult:
     discordance: list[list[float]]
     outranks: list[tuple[int, int]]
     kernel: list[int]
+    c_threshold: float
+    d_threshold: float
 
 
 def concordance_discordance(
@@ -111,8 +116,8 @@ def electre(
     values: list[list[float]],
     weights: list[float],
     benefit: list[bool],
-    c_threshold: float = 0.5,
-    d_threshold: float = 0.5,
+    c_threshold: float | None = None,
+    d_threshold: float | None = None,
 ) -> ElectreResult:
     """Cùng đầu vào với topsis(). Mọi giá trị phải > 0 (cột cost được đảo 1/x)."""
     check_matrix(values, weights, benefit)
@@ -126,12 +131,20 @@ def electre(
     # Bước 3 + 4
     sets, c_idx, d_idx = concordance_discordance(weighted, weights)
 
-    # Bước 5. Sai số 1e-9 để C_kl = 0.5 do cộng số thực vẫn được tính là đạt ngưỡng 0.5.
+    # Bước 5. Ngưỡng mặc định = trung bình các chỉ số trên mọi cặp k != l.
     m = len(values)
+    pairs = [(k, l) for k in range(m) for l in range(m) if k != l]
+    if c_threshold is None:
+        c_threshold = sum(c_idx[k][l] for k, l in pairs) / len(pairs)
+    if d_threshold is None:
+        d_threshold = sum(d_idx[k][l] for k, l in pairs) / len(pairs)
+    # Sai số 1e-9: C_kl = 0.5 do cộng số thực vẫn tính là đạt C >= 0.5;
+    # D_kl phải nhỏ hơn hẳn D (slide: D_kl < D).
     outranks = [
-        (k, l) for k in range(m) for l in range(m)
-        if k != l and c_idx[k][l] >= c_threshold - 1e-9 and d_idx[k][l] <= d_threshold + 1e-9
+        (k, l) for k, l in pairs
+        if c_idx[k][l] >= c_threshold - 1e-9 and d_idx[k][l] < d_threshold - 1e-9
     ]
     return ElectreResult(
-        normalized, weighted, sets, c_idx, d_idx, outranks, kernel(m, outranks)
+        normalized, weighted, sets, c_idx, d_idx, outranks, kernel(m, outranks),
+        c_threshold, d_threshold,
     )

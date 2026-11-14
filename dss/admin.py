@@ -17,7 +17,7 @@ class GymAdmin(admin.ModelAdmin):
 
 @admin.register(Criterion)
 class CriterionAdmin(admin.ModelAdmin):
-    list_display = ("position", "code", "name", "unit", "direction")
+    list_display = ("position", "code", "name", "unit", "direction", "target_value")
     list_display_links = ("code",)
     ordering = ("position",)
 
@@ -25,7 +25,7 @@ class CriterionAdmin(admin.ModelAdmin):
 class DecisionResultInline(admin.TabularInline):
     model = DecisionResult
     extra = 0
-    readonly_fields = ("rank", "gym_name", "s_plus", "s_minus", "closeness")
+    readonly_fields = ("rank", "gym_name", "score", "s_plus", "s_minus", "details")
     exclude = ("gym",)
     can_delete = False
 

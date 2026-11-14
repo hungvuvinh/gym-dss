@@ -19,9 +19,9 @@ Nguồn và cách lấy số (kiểm tra lại trước khi dùng cho quyết đ
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from dss.models import Criterion, Gym, GymScore
+from dss.models import Gym, GymScore
 
-from .seed_demo import CRITERIA
+from .seed_demo import upsert_criteria
 
 GYMS = [
     # name, address, [price, distance*, equipment*, hours, rating]   (* = ước lượng)
@@ -45,13 +45,9 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **opts):
-        crits = []
-        for pos, (code, name, unit, direction) in enumerate(CRITERIA):
-            c, _ = Criterion.objects.update_or_create(
-                code=code,
-                defaults={"name": name, "unit": unit, "direction": direction, "position": pos},
-            )
-            crits.append(c)
+        # Chỉ có số liệu cho 5 tiêu chí đầu (price..rating). Nhiệt độ và vệ sinh chưa có nguồn,
+        # nên để trống: giao diện đánh dấu "Thiếu" và các tiêu chí đó không dùng được cho các phòng này.
+        crits = upsert_criteria()[:5]
         for name, address, values in GYMS:
             gym, _ = Gym.objects.update_or_create(name=name, defaults={"address": address})
             for c, v in zip(crits, values):

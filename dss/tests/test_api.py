@@ -173,7 +173,7 @@ class DecisionValidation(ApiTestCase):
 class GymEndpoints(ApiTestCase):
     def test_criteria_list(self):
         codes = [c["code"] for c in self.client.get("/api/criteria").json()]
-        self.assertEqual(codes, ["price", "distance", "equipment", "hours", "rating"])
+        self.assertEqual(codes, ["price", "distance", "equipment", "hours", "rating", "temperature", "cleanliness"])
 
     def test_create_and_rank_new_gym(self):
         res = self.post("/api/gyms", {

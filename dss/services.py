@@ -1,15 +1,22 @@
-"""Decision service: nơi duy nhất chạm database cho việc xếp hạng.
+"""Decision service: nơi duy nhất chạm database cho việc ra quyết định.
 
-Luồng: đọc ma trận (1 SELECT) -> gọi topsis() (hàm thuần) -> lưu kết quả (2 INSERT).
-ELECTRE chỉ để kiểm tra chéo: tính lại từ snapshot khi trả kết quả, không lưu.
+Luồng: đọc ma trận (1 SELECT) → engine.evaluate (lọc + xếp hạng, hàm thuần) → lưu kết quả (2 INSERT).
+Kiểm tra chéo ELECTRE cho TOPSIS: tính lại từ snapshot khi trả kết quả, không lưu.
 """
-from dataclasses import dataclass
-
 from django.db import transaction
 
 from .engine.electre import electre
-from .engine.topsis import topsis
+from .engine.matrix import TARGET, Matrix
+from .engine.methods import METHODS
+from .engine.pipeline import evaluate, stability
+from .engine.prepare import orient_all_benefit
+from .engine.screening import ScreeningConfig
 from .models import Criterion, DecisionResult, DecisionRun, Gym, GymScore
+
+
+# Ngưỡng của bước kiểm tra chéo: theo ví dụ cắt giảm ngân sách trong tài liệu.
+ELECTRE_C = 0.5
+ELECTRE_D = 0.5
 
 
 class DecisionError(Exception):
@@ -21,29 +28,16 @@ class DecisionError(Exception):
         self.status = status
 
 
-# Ngưỡng của ví dụ cắt giảm ngân sách trong tài liệu.
-ELECTRE_C = 0.5
-ELECTRE_D = 0.5
-
-
-@dataclass
-class DecisionMatrix:
-    gym_ids: list[int]
-    gym_names: list[str]
-    codes: list[str]
-    benefit: list[bool]
-    weights: list[float]
-    values: list[list[float]]
-
-
-def build_matrix(gym_ids: list[int], weights: dict[str, float]) -> DecisionMatrix:
-    criteria = {c.code: c for c in Criterion.objects.filter(code__in=weights)}
-    unknown = sorted(set(weights) - set(criteria))
+def build_matrix(gym_ids: list[int], codes_wanted: set[str]) -> tuple[Matrix, list[int]]:
+    """Đọc ma trận gym × tiêu chí. Trả (Matrix, gym_ids theo đúng thứ tự dòng)."""
+    criteria = {c.code: c for c in Criterion.objects.filter(code__in=codes_wanted)}
+    unknown = sorted(set(codes_wanted) - set(criteria))
     if unknown:
         raise DecisionError(f"tiêu chí không tồn tại: {', '.join(unknown)}")
 
-    # Giữ thứ tự cột theo position của tiêu chí, không theo thứ tự trong JSON.
-    codes = [c.code for c in sorted(criteria.values(), key=lambda c: (c.position, c.id))]
+    # Thứ tự cột theo position của tiêu chí, không theo thứ tự trong JSON.
+    ordered = sorted(criteria.values(), key=lambda c: (c.position, c.id))
+    codes = [c.code for c in ordered]
 
     scores = (
         GymScore.objects.filter(gym_id__in=gym_ids, criterion__code__in=codes)
@@ -72,93 +66,164 @@ def build_matrix(gym_ids: list[int], weights: dict[str, float]) -> DecisionMatri
     if gaps:
         raise DecisionError("thiếu dữ liệu: " + "; ".join(gaps))
 
-    return DecisionMatrix(
-        gym_ids=list(gym_ids),
-        gym_names=[names[g] for g in gym_ids],
+    mx = Matrix(
+        names=[names[g] for g in gym_ids],
         codes=codes,
-        benefit=[criteria[c].direction == Criterion.Direction.BENEFIT for c in codes],
-        weights=[weights[c] for c in codes],
+        directions=[c.direction for c in ordered],
+        targets=[float(c.target_value) if c.target_value is not None else None for c in ordered],
         values=[[cells[g][c] for c in codes] for g in gym_ids],
+    )
+    return mx, list(gym_ids)
+
+
+def _screening_config(screening: dict | None) -> ScreeningConfig | None:
+    if not screening:
+        return None
+    if not screening.get("thresholds") and not screening.get("remove_dominated"):
+        return None
+    return ScreeningConfig(
+        thresholds=dict(screening.get("thresholds") or {}),
+        mode=screening.get("mode") or "conjunctive",
+        order=screening.get("order"),
+        remove_dominated=bool(screening.get("remove_dominated")),
     )
 
 
-def rank_order(closeness: list[float], s_plus: list[float]) -> list[tuple[int, int]]:
-    """Trả về [(chỉ số dòng, hạng)]. Bằng C* (làm tròn 1e-9) thì cùng hạng;
-    thứ tự hiển thị trong nhóm hòa theo S* nhỏ hơn trước."""
-    order = sorted(range(len(closeness)), key=lambda i: (-round(closeness[i], 9), s_plus[i]))
-    out, rank, prev = [], 0, None
-    for pos, i in enumerate(order, start=1):
-        key = round(closeness[i], 9)
-        if key != prev:
-            rank, prev = pos, key
-        out.append((i, rank))
-    return out
+def _codes_needed(weights: dict, screening: dict | None) -> set[str]:
+    codes = set(weights)
+    if screening:
+        codes |= set(screening.get("thresholds") or {})
+    return codes
+
+
+def _evaluate(mx, weights, method, params, screening):
+    try:
+        return evaluate(mx, weights, method, params, _screening_config(screening))
+    except ValueError as e:
+        raise DecisionError(str(e)) from e
+
+
+def _snapshot(mx: Matrix, gym_ids: list[int]) -> dict:
+    return {"gym_ids": gym_ids, "gyms": mx.names, "codes": mx.codes, "directions": mx.directions,
+            "targets": mx.targets, "values": mx.values}
+
+
+def _matrix_from_snapshot(snap: dict) -> Matrix:
+    directions = snap.get("directions")
+    if directions is None:  # lần chạy cũ (trước 0002) chỉ lưu cờ benefit
+        directions = ["benefit" if b else "cost" for b in snap["benefit"]]
+    return Matrix(names=snap["gyms"], codes=snap["codes"], directions=directions,
+                  targets=snap.get("targets") or [None] * len(snap["codes"]), values=snap["values"])
+
+
+def _log_with_ids(log: list[dict], gym_ids: list[int]) -> list[dict]:
+    return [{**step, "removed": [{"gym_id": gym_ids[r["index"]], "name": r["name"], "reason": r["reason"]}
+                                 for r in step["removed"]]} for step in log]
 
 
 @transaction.atomic
-def run_decision(gym_ids: list[int], weights: dict[str, float], user=None) -> DecisionRun:
-    m = build_matrix(gym_ids, weights)
-    result = topsis(m.values, m.weights, m.benefit)
+def run_decision(gym_ids, weights, method="topsis", params=None, screening=None, user=None) -> DecisionRun:
+    params = params or {}
+    mx, ids = build_matrix(gym_ids, _codes_needed(weights, screening))
+    ev = _evaluate(mx, weights, method, params, screening)
 
     run = DecisionRun.objects.create(
         user=user if (user is not None and user.is_authenticated) else None,
-        method="topsis",
-        weights={c: w for c, w in zip(m.codes, m.weights)},
-        input_snapshot={
-            "gym_ids": m.gym_ids,
-            "gyms": m.gym_names,
-            "codes": m.codes,
-            "benefit": m.benefit,
-            "values": m.values,
-        },
+        method=method,
+        weights={c: weights[c] for c in mx.codes if c in weights},
+        params={**params, "screening": screening or {}},
+        input_snapshot=_snapshot(mx, ids),
+        screening_log=_log_with_ids(ev.screening_log, ids),
     )
-    DecisionResult.objects.bulk_create(
-        [
-            DecisionResult(
-                run=run,
-                gym_id=m.gym_ids[i],
-                gym_name=m.gym_names[i],
-                s_plus=result.s_plus[i],
-                s_minus=result.s_minus[i],
-                closeness=result.closeness[i],
-                rank=rank,
-            )
-            for i, rank in rank_order(result.closeness, result.s_plus)
-        ]
-    )
+    rows = []
+    for row, rank in ev.ranking:
+        k = ev.alive.index(row)  # vị trí trong ma trận đã lọc
+        extra = dict(ev.output.per_alt[k]) if ev.output else {"note": "chỉ còn phòng này sau khi lọc"}
+        rows.append(DecisionResult(
+            run=run, gym_id=ids[row], gym_name=mx.names[row], rank=rank,
+            score=ev.output.score[k] if ev.output else None,
+            s_plus=extra.pop("s_plus", None), s_minus=extra.pop("s_minus", None), details=extra,
+        ))
+    DecisionResult.objects.bulk_create(rows)
     return run
+
+
+def compare_methods(gym_ids, weights, params=None, screening=None) -> dict:
+    """Chạy mọi phương pháp trên cùng dữ liệu, không lưu. Dùng cho màn hình so sánh."""
+    params = params or {}
+    mx, ids = build_matrix(gym_ids, _codes_needed(weights, screening))
+    out = []
+    log = None
+    for code, (label, _, _) in METHODS.items():
+        ev = _evaluate(mx, weights, code, params, screening)
+        log = ev.screening_log
+        ranking = []
+        for row, rank in ev.ranking:
+            k = ev.alive.index(row)
+            ranking.append({"gym": {"id": ids[row], "name": mx.names[row]}, "rank": rank,
+                            "score": ev.output.score[k] if ev.output else None})
+        out.append({"method": code, "label": label,
+                    "winners": [r["gym"]["name"] for r in ranking if r["rank"] == 1], "ranking": ranking})
+    return {"methods": out, "screening_log": _log_with_ids(log or [], ids)}
+
+
+def _run_inputs(run: DecisionRun):
+    params = dict(run.params or {})
+    screening = params.pop("screening", None) or None
+    return _matrix_from_snapshot(run.input_snapshot), run.weights, run.method, params, screening
 
 
 def steps_for(run: DecisionRun) -> dict:
     """Tính lại các ma trận trung gian từ snapshot, để màn hình "vì sao" hiển thị."""
-    snap = run.input_snapshot
-    weights = [run.weights[c] for c in snap["codes"]]
-    r = topsis(snap["values"], weights, snap["benefit"])
-    return {
-        "gyms": snap["gyms"],
-        "codes": snap["codes"],
-        "benefit": snap["benefit"],
-        "raw": snap["values"],
-        "normalized": r.normalized,
-        "weighted": r.weighted,
-        "best": r.best,
-        "worst": r.worst,
-    }
+    mx, weights, method, params, screening = _run_inputs(run)
+    ev = _evaluate(mx, weights, method, params, screening)
+    base = {"method": method, "gyms": ev.sub.names, "codes": ev.sub.codes,
+            "directions": ev.sub.directions, "targets": ev.sub.targets,
+            "benefit": [d == "benefit" for d in ev.sub.directions], "raw": ev.sub.values}
+    if ev.output:
+        base.update(ev.output.steps)
+    return base
 
 
-def electre_check(run: DecisionRun) -> dict:
-    """Chạy ELECTRE trên snapshot. Nếu hạng 1 và hạng 2 của TOPSIS cùng nằm trong lõi,
-    ELECTRE không tách được hai phòng đó: trả kèm ghi chú là chúng khá sát nhau.
+def sensitivity_for(run: DecisionRun, step: float = 0.01) -> dict:
+    """Với từng tiêu chí: khoảng trọng số mà nhóm hạng 1 không đổi (các trọng số khác giữ tỉ lệ)."""
+    mx, weights, method, params, screening = _run_inputs(run)
+
+    def winners_of(w):
+        ev = _evaluate(mx, w, method, params, screening)
+        return frozenset(mx.names[i] for i, r in ev.ranking if r == 1)
+
+    base = sorted(winners_of(weights))
+    return {"winners": base, "step": step,
+            # Theo thứ tự tiêu chí, không theo thứ tự khóa: jsonb của Postgres tự sắp lại khóa.
+            "criteria": [stability(winners_of, weights, code, step) for code in mx.codes if code in weights]}
+
+
+def electre_check(run: DecisionRun) -> dict | None:
+    """Chỉ cho lần chạy TOPSIS: chạy ELECTRE trên cùng các phòng (sau khi lọc) và cùng trọng số.
+    Nếu hạng 1 và hạng 2 của TOPSIS cùng nằm trong lõi, ELECTRE không tách được hai phòng đó:
+    trả kèm ghi chú là chúng khá sát nhau.
+
+    Ngưỡng cố định C = D = 0.5 (như ví dụ cắt giảm ngân sách), khác phương pháp ELECTRE độc lập
+    (ngưỡng = trung bình, như slide). Khi có phòng hòa nhau ở một tiêu chí, trung bình C vượt 0.5:
+    ví dụ 2 phòng giống hệt nhau + 1 phòng khác cho C = 0.667, đủ để phòng khác lọt vào lõi
+    và làm mất ghi chú "sát nhau" giữa hai phòng giống hệt.
 
     Dùng run.results.all() nên không thêm truy vấn khi results đã được prefetch.
     """
-    snap = run.input_snapshot
-    weights = [run.weights[c] for c in snap["codes"]]
-    r = electre(snap["values"], weights, snap["benefit"], ELECTRE_C, ELECTRE_D)
+    if run.method != "topsis":
+        return None
+    mx, weights, method, params, screening = _run_inputs(run)
+    ev = _evaluate(mx, weights, method, params, screening)
+    if ev.output is None:  # chỉ còn một phòng sau khi lọc
+        return None
+    sub = ev.sub
+    r = electre(orient_all_benefit(sub), [weights[c] for c in sub.codes], [True] * len(sub.codes),
+                ELECTRE_C, ELECTRE_D)
 
     # Tên phòng là duy nhất trong một snapshot, nên ghép kết quả với dòng snapshot theo tên.
-    ranked = [x.gym_name for x in sorted(run.results.all(), key=lambda x: (x.rank, x.s_plus, x.id))]
-    in_kernel = {snap["gyms"][i] for i in r.kernel}
+    ranked = [x.gym_name for x in sorted(run.results.all(), key=lambda x: (x.rank, x.s_plus or 0, x.id))]
+    in_kernel = {sub.names[i] for i in r.kernel}
     note = None
     if len(ranked) >= 2 and ranked[0] in in_kernel and ranked[1] in in_kernel:
         note = (
@@ -166,8 +231,20 @@ def electre_check(run: DecisionRun) -> dict:
             "hai phòng này khá sát nhau, không phòng nào trội hẳn phòng kia."
         )
     return {
-        "c_threshold": ELECTRE_C,
-        "d_threshold": ELECTRE_D,
+        "c_threshold": round(r.c_threshold, 4),
+        "d_threshold": round(r.d_threshold, 4),
         "kernel": [name for name in ranked if name in in_kernel],
         "note": note,
     }
+
+
+def criterion_checks(criterion: Criterion, value: float) -> None:
+    """Thuộc tính ngôn ngữ: điểm phải là vị trí 1..k của một nhãn."""
+    if criterion.scale:
+        k = len(criterion.scale)
+        if value != int(value) or not 1 <= value <= k:
+            raise DecisionError(f"{criterion.code} là thang ngôn ngữ, điểm phải là số nguyên 1..{k}")
+
+
+__all__ = ["DecisionError", "TARGET", "build_matrix", "compare_methods", "criterion_checks", "electre_check",
+           "run_decision", "sensitivity_for", "steps_for"]
