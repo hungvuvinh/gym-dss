@@ -4,3 +4,5 @@ db.sqlite3
 staticfiles/
 .venv/
 .env
+.agent/
+docs/
