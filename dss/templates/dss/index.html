@@ -96,6 +96,18 @@
     </div>
 
     <div class="card">
+      <h2>Vị trí của bạn</h2>
+      <div class="muted">Chỉ yêu cầu quyền truy cập khi bạn bấm nút. Tọa độ chỉ gửi để tính khoảng cách, không lưu vào lịch sử.</div>
+      <div class="actions">
+        <button type="button" class="secondary" id="use-location">Dùng vị trí của tôi</button>
+        <button type="button" class="small" id="clear-location">Xóa vị trí</button>
+      </div>
+      <div id="location-status" class="muted" aria-live="polite" style="margin-top:8px">
+        Chưa dùng vị trí; hệ thống sẽ dùng điểm khoảng cách mặc định.
+      </div>
+    </div>
+
+    <div class="card">
       <h2>2. Lọc trước khi xếp hạng</h2>
       <div class="muted">Loại các phòng không chấp nhận được. Có thể lọc theo cả tiêu chí không dùng để xếp hạng.</div>
       <div id="thresholds"></div>
@@ -108,6 +120,40 @@
         </select>
       </div>
       <label class="muted"><input type="checkbox" id="remove-dominated"> Loại phòng bị phòng khác trội hơn (kém hơn hoặc bằng ở mọi tiêu chí xếp hạng)</label>
+    </div>
+
+    <div class="card">
+      <h2>Nhu cầu gói tập và huấn luyện viên</h2>
+      <label class="muted"><input type="checkbox" id="package-enabled"> Lọc theo gói tập</label>
+      <div id="package-fields" class="hidden">
+        <div class="row" style="grid-template-columns: 150px 1fr">
+          <label for="package-duration">Thời hạn gói</label>
+          <select id="package-duration">
+            <option value="">Bất kỳ</option>
+            <option value="1">1 tháng</option><option value="3">3 tháng</option>
+            <option value="6">6 tháng</option><option value="12">12 tháng</option>
+          </select>
+        </div>
+        <div class="row" style="grid-template-columns: 150px 1fr">
+          <label for="package-budget">Ngân sách tối đa (k/tháng)</label>
+          <input id="package-budget" type="number" min="0.0001" step="any" placeholder="Không giới hạn">
+        </div>
+      </div>
+      <label class="muted"><input type="checkbox" id="trainer-required"> Yêu cầu có huấn luyện viên phù hợp</label>
+      <div id="trainer-fields" class="hidden">
+        <div class="row" style="grid-template-columns: 150px 1fr">
+          <label for="trainer-experience">Kinh nghiệm tối thiểu (năm)</label>
+          <input id="trainer-experience" type="number" min="0" step="any">
+        </div>
+        <div class="row" style="grid-template-columns: 150px 1fr">
+          <label for="trainer-rating">Đánh giá tối thiểu (sao)</label>
+          <input id="trainer-rating" type="number" min="1" max="5" step="any">
+        </div>
+        <div class="row" style="grid-template-columns: 150px 1fr">
+          <label for="trainer-rate">Phí tối đa (k/buổi)</label>
+          <input id="trainer-rate" type="number" min="0.0001" step="any">
+        </div>
+      </div>
     </div>
 
     <div class="card">
@@ -176,6 +222,7 @@ const fmt = (x, d = 4) => (x === null || x === undefined) ? "—" : Number(x).to
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const DIR_TEXT = { cost: "càng thấp càng tốt", benefit: "càng cao càng tốt", target: "càng gần lý tưởng càng tốt" };
 const DEFAULT_RAW = { price: 6, distance: 5, equipment: 4, hours: 2, rating: 3 };
+const CONTEXTUAL_CODES = new Set(["trainer_quality", "trainer_fee"]);
 const SAATY = [[9,"hơn tuyệt đối (9)"],[7,"hơn rất nhiều (7)"],[5,"hơn nhiều (5)"],[3,"hơn (3)"],[1,"ngang (1)"],
                [1/3,"kém hơn (1/3)"],[1/5,"kém nhiều (1/5)"],[1/7,"kém rất nhiều (1/7)"],[1/9,"kém tuyệt đối (1/9)"]];
 
@@ -190,6 +237,7 @@ const state = {
   weights: {},         // trọng số cuối cùng, tổng = 1
   ahpInfo: null,
   lastRunId: null,
+  userLocation: null,
 };
 const crit = (code) => criteria.find((c) => c.code === code);
 const label = (c, v) => c.scale && c.scale.length ? (c.scale[v - 1] ?? v) : v;
@@ -214,7 +262,7 @@ function renderGyms() {
     <label class="gym"><input type="checkbox" value="${g.id}" ${first || checked.has(g.id) ? "checked" : ""}>
       <span><strong>${esc(g.name)}</strong>
         <small>${criteria.map((c) => `${esc(c.name)}: ${g.scores[c.code] !== undefined ? esc(label(c, g.scores[c.code])) : "—"}`).join(" · ")}</small>
-        ${(() => { const miss = criteria.filter((c) => g.scores[c.code] === undefined); return miss.length
+        ${(() => { const miss = criteria.filter((c) => g.scores[c.code] === undefined && !CONTEXTUAL_CODES.has(c.code)); return miss.length
           ? `<small style="color:var(--bad)">Thiếu: ${miss.map((c) => esc(c.name)).join(", ")}. Không dùng được các tiêu chí này khi chọn phòng này.</small>` : ""; })()}</span>
     </label>`).join("");
 }
@@ -377,6 +425,26 @@ function payload() {
   if (!Object.keys(state.weights).length) throw new Error("Chưa có trọng số hợp lệ.");
   const body = { gym_ids: ids, weights: state.weights, method: $("#method").value, normalization: $("#normalization").value };
   const s = screening(); if (s) body.screening = s;
+  if ($("#package-enabled").checked) {
+    const duration = $("#package-duration").value;
+    const budget = $("#package-budget").value;
+    if (!duration && !budget) throw new Error("Chọn thời hạn gói hoặc nhập ngân sách tối đa.");
+    body.package_pref = {};
+    if (duration) body.package_pref.duration_months = Number(duration);
+    if (budget) body.package_pref.max_monthly_budget = Number(budget);
+  }
+  if ($("#trainer-required").checked) {
+    body.trainer_pref = { required: true };
+    const fields = [
+      ["trainer-experience", "min_experience"],
+      ["trainer-rating", "min_rating"],
+      ["trainer-rate", "max_hourly_rate"],
+    ];
+    for (const [id, key] of fields) {
+      if ($("#" + id).value !== "") body.trainer_pref[key] = Number($("#" + id).value);
+    }
+  }
+  if (state.userLocation) body.user_location = state.userLocation;
   return body;
 }
 
@@ -445,14 +513,26 @@ function renderResult(run) {
   const top = r[0], second = r.find((x) => x.rank > 1);
   const close = m === "topsis" && second && top.score !== null && (top.score - second.score) < 0.05;
   const tie = r.filter((x) => x.rank === 1).length > 1;
+  const hasContext = r.some((x) => x.context && (x.context.package || x.context.trainers?.length));
+  const contextCell = (x) => {
+    if (!x.context) return "";
+    const pkg = x.context.package;
+    const trainers = x.context.trainers || [];
+    return `<small class="muted">${pkg
+      ? `${esc(pkg.name)} · ${pkg.duration_months} tháng · ${fmt(pkg.monthly_price, 2)}k/tháng`
+      : ""}${pkg && trainers.length ? "<br>" : ""}${trainers.length
+      ? `PT: ${trainers.map((t) => `${esc(t.name)} (${fmt(t.rating, 1)} sao, ${fmt(t.years_experience, 1)} năm, ${fmt(t.hourly_rate, 0)}k/buổi)`).join("; ")}`
+      : ""}</small>`;
+  };
 
   $("#result").className = "";
   $("#result").innerHTML = `
     <div class="muted">Phương pháp: <strong>${esc(label)}</strong></div>
     ${screeningLog(run.screening_log)}
     <table style="margin-top:8px">
-      <tr><th>Hạng</th><th class="l">Phòng gym</th><th>${SCORE_LABEL[m]}</th>${extraHead}<th class="l"></th></tr>
+      <tr><th>Hạng</th><th class="l">Phòng gym</th>${hasContext ? '<th class="l">Gói tập / huấn luyện viên</th>' : ""}<th>${SCORE_LABEL[m]}</th>${extraHead}<th class="l"></th></tr>
       ${r.map((x) => `<tr class="${x.rank === 1 ? "win" : ""}"><td>${x.rank}</td><td class="l">${esc(x.gym.name)}</td>
+        ${hasContext ? `<td class="l">${contextCell(x)}</td>` : ""}
         <td style="white-space:nowrap">${scoreCell(x)}</td>${extraCell(x)}<td class="l">${bar(x)}</td></tr>`).join("")}
     </table>
     <div class="muted" style="margin-top:8px">Thứ hạng chỉ đúng trong tập phòng đã chọn: thêm hoặc bớt phòng có thể đổi thứ tự.
@@ -508,10 +588,13 @@ async function loadHistory() {
 
 /* ---------- Thêm phòng ---------- */
 function renderAddForm() {
+  const staticCriteria = criteria.filter((c) => !CONTEXTUAL_CODES.has(c.code));
   $("#add-form").innerHTML = `
     <div class="full"><label>Tên</label><input name="name" required maxlength="120"></div>
     <div class="full"><label>Địa chỉ</label><input name="address" maxlength="255"></div>
-    ${criteria.map((c) => `<div><label>${esc(c.name)} (${esc(c.unit)})</label>${c.scale && c.scale.length
+    <div><label>Vĩ độ (tùy chọn)</label><input name="latitude" type="number" min="-90" max="90" step="any"></div>
+    <div><label>Kinh độ (tùy chọn)</label><input name="longitude" type="number" min="-180" max="180" step="any"></div>
+    ${staticCriteria.map((c) => `<div><label>${esc(c.name)} (${esc(c.unit)})</label>${c.scale && c.scale.length
       ? `<select name="${c.code}">${c.scale.map((s, i) => `<option value="${i + 1}">${esc(s)}</option>`).join("")}</select>`
       : `<input name="${c.code}" type="number" step="any" min="0.0001" required>`}</div>`).join("")}
     <div class="full"><button class="primary" type="submit" style="width:100%">Thêm</button></div>`;
@@ -523,6 +606,41 @@ $("#wtabs").addEventListener("click", (e) => {
   state.mode = b.dataset.mode;
   $("#wtabs").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
   renderWeightPanel();
+});
+$("#package-enabled").addEventListener("change", (e) => {
+  $("#package-fields").classList.toggle("hidden", !e.target.checked);
+});
+$("#trainer-required").addEventListener("change", (e) => {
+  $("#trainer-fields").classList.toggle("hidden", !e.target.checked);
+});
+$("#use-location").addEventListener("click", () => {
+  const status = $("#location-status");
+  if (!navigator.geolocation) {
+    state.userLocation = null;
+    status.textContent = "Trình duyệt không hỗ trợ định vị; tiếp tục dùng khoảng cách mặc định.";
+    return;
+  }
+  status.textContent = "Đang chờ bạn cấp quyền truy cập vị trí…";
+  navigator.geolocation.getCurrentPosition(
+    ({ coords }) => {
+      state.userLocation = { latitude: coords.latitude, longitude: coords.longitude };
+      status.textContent = "Đã nhận vị trí. Tọa độ dùng cho các lần tính tiếp theo và không lưu vào lịch sử.";
+    },
+    (error) => {
+      state.userLocation = null;
+      const message = error.code === error.PERMISSION_DENIED
+        ? "Bạn chưa cấp quyền; tiếp tục dùng khoảng cách mặc định."
+        : error.code === error.TIMEOUT
+          ? "Định vị quá thời gian; tiếp tục dùng khoảng cách mặc định."
+          : "Không lấy được vị trí; tiếp tục dùng khoảng cách mặc định.";
+      status.textContent = message;
+    },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+  );
+});
+$("#clear-location").addEventListener("click", () => {
+  state.userLocation = null;
+  $("#location-status").textContent = "Đã xóa vị trí; hệ thống sẽ dùng điểm khoảng cách mặc định.";
 });
 
 async function guarded(btn, fn) {
@@ -541,7 +659,14 @@ $("#add-form").addEventListener("submit", async (e) => {
   const f = new FormData(e.target), scores = {};
   criteria.forEach((c) => { scores[c.code] = Number(f.get(c.code)); });
   try {
-    await api("/gyms", { method: "POST", body: JSON.stringify({ name: f.get("name"), address: f.get("address") || "", scores }) });
+    const body = { name: f.get("name"), address: f.get("address") || "", scores };
+    const latitude = f.get("latitude"), longitude = f.get("longitude");
+    if ((latitude === "") !== (longitude === "")) throw new Error("Nhập cả vĩ độ và kinh độ, hoặc để trống cả hai.");
+    if (latitude !== "") {
+      body.latitude = Number(latitude);
+      body.longitude = Number(longitude);
+    }
+    await api("/gyms", { method: "POST", body: JSON.stringify(body) });
     e.target.reset(); gyms = await api("/gyms"); renderGyms();
   } catch (err) { $("#add-err").textContent = err.message; }
 });

@@ -10,10 +10,10 @@ UI text, error messages and code comments are in Vietnamese. Keep them in Vietna
 ```bash
 pip install -r requirements.txt
 python manage.py migrate
-python manage.py seed_demo          # 7 criteria + 4 sample gyms; safe to re-run
-python manage.py seed_real          # 10 real Cầu Giấy gyms (distance, equipment estimated; 5 criteria only)
+python manage.py seed_demo          # 9 criteria, packages/PT + 4 sample gyms; safe to re-run
+python manage.py seed_real          # 10 Cầu Giấy gyms (7 static scores; temperature/cleanliness illustrative)
 python manage.py runserver          # UI at /, API docs at /api/docs, admin at /admin
-python manage.py test               # 103 tests; must stay green
+python manage.py test               # 124 tests; must stay green
 python manage.py makemigrations --check --dry-run   # run after any model change
 docker compose up --build           # app + Postgres 16
 ```
@@ -91,6 +91,11 @@ Keep these boundaries:
 - JSON is rendered with `ensure_ascii=False` (`UTF8Renderer`), so Vietnamese is returned as is.
 - Response floats are rounded to 4 decimals in `_decision_out`; the engine keeps full precision.
 - `closeness` in responses is kept for old clients and equals `score` only for TOPSIS.
+- The browser requests geolocation only after a user click. User coordinates are request-only; snapshots
+  retain the calculated distance matrix, not the raw location. Missing location or permission falls back
+  to the seeded `distance` score; location-based runs require coordinates for each participating gym.
+- Gym coordinates are optional but must be a complete, in-range latitude/longitude pair. Seed coordinates
+  are illustrative and must be verified before real decisions.
 
 ## Workflow
 
@@ -107,5 +112,4 @@ Keep these boundaries:
 
 - OWA operators with an ORness slider (chapter 3, section C).
 - Combining objective and subjective information (matrices P, Q; chapter 3).
-- Per-user distance from coordinates instead of a fixed `distance` score.
 - A form in the UI to fill in missing scores for existing gyms (today only via `PUT /api/gyms/{id}/scores`).

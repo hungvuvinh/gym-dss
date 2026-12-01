@@ -119,8 +119,24 @@ class SeedRealData(ApiTestCase):
         call_command("seed_real", stdout=open("/dev/null", "w"))
         real = Gym.objects.filter(name__in=[g[0] for g in GYMS])
         self.assertEqual(real.count(), 10)
-        self.assertEqual(GymScore.objects.filter(gym__in=real).count(), 50)
+        self.assertEqual(GymScore.objects.filter(gym__in=real).count(), 70)
+        self.assertEqual(
+            GymScore.objects.filter(gym__in=real, criterion__code="temperature").count(), 10
+        )
+        self.assertEqual(
+            GymScore.objects.filter(gym__in=real, criterion__code="cleanliness").count(), 10
+        )
         res = self.post("/api/decisions", {"gym_ids": [g.id for g in real], "weights": WEIGHTS})
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(len(res.json()["ranking"]), 10)
+        all_static_weights = {
+            "price": 0.20, "distance": 0.10, "equipment": 0.15, "hours": 0.10,
+            "rating": 0.15, "temperature": 0.15, "cleanliness": 0.15,
+        }
+        res = self.post(
+            "/api/decisions",
+            {"gym_ids": [g.id for g in real], "weights": all_static_weights},
+        )
         self.assertEqual(res.status_code, 201, res.content)
         self.assertEqual(len(res.json()["ranking"]), 10)
 
@@ -173,7 +189,10 @@ class DecisionValidation(ApiTestCase):
 class GymEndpoints(ApiTestCase):
     def test_criteria_list(self):
         codes = [c["code"] for c in self.client.get("/api/criteria").json()]
-        self.assertEqual(codes, ["price", "distance", "equipment", "hours", "rating", "temperature", "cleanliness"])
+        self.assertEqual(codes, [
+            "price", "distance", "equipment", "hours", "rating", "temperature", "cleanliness",
+            "trainer_quality", "trainer_fee",
+        ])
 
     def test_create_and_rank_new_gym(self):
         res = self.post("/api/gyms", {

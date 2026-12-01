@@ -25,8 +25,8 @@ pip install -r requirements.txt
 export POSTGRES_HOST=localhost POSTGRES_DB=gymdss POSTGRES_USER=gymdss POSTGRES_PASSWORD=gymdss
 
 python manage.py migrate
-python manage.py seed_demo          # 7 tiêu chí, 4 phòng gym mẫu
-python manage.py seed_real          # 10 phòng gym thật ở Cầu Giấy (khoảng cách, thiết bị là ước lượng)
+python manage.py seed_demo          # 9 tiêu chí, gói tập, PT và 4 phòng gym mẫu
+python manage.py seed_real          # 10 phòng gym Cầu Giấy; nhiệt độ, vệ sinh, gói tập và PT là minh họa
 python manage.py createsuperuser    # tùy chọn, để vào /admin
 python manage.py runserver
 ```
@@ -35,7 +35,7 @@ python manage.py runserver
 | --- | --- |
 | `/` | Giao diện: lọc, đặt trọng số (4 cách), chọn phương pháp, so sánh, phân tích độ nhạy |
 | `/api/docs` | Swagger của API |
-| `/admin/` | Quản lý phòng gym, tiêu chí, lịch sử |
+| `/admin/` | Quản lý phòng gym, tiêu chí, gói tập, huấn luyện viên và lịch sử |
 
 ## Phạm vi so với bài giảng
 
@@ -58,7 +58,7 @@ khi không chắc chắn, cây quyết định, OWA, quan hệ mờ, dự báo, 
 python manage.py test
 ```
 
-103 test. `test_course_ch3.py` và `test_engine.py` đối chiếu engine với các ví dụ trong slide:
+124 test. `test_course_ch3.py` và `test_engine.py` đối chiếu engine với các ví dụ trong slide:
 chuẩn hóa (slide 47), trọng số (48), trội (53), hội/loại bỏ dần (54), TOPSIS (57–59),
 ELECTRE (62–63, từng ma trận Cpq, Dpq và lõi {A1}), AHP (69–73). Slide cắt bớt chữ số ở bước
 trung gian, nên so với slide dùng sai số 5e-4. PROMETHEE không có ví dụ số trên slide: test dùng số tính tay.
@@ -73,7 +73,7 @@ POST /api/decisions
  "screening": {"thresholds": {"price": 700, "distance": 3}, "mode": "conjunctive"}}
         │
         ▼  schemas.DecisionIn        kiểm tra: ≥2 phòng, không trùng, trọng số > 0, tổng = 1
-        ▼  services.build_matrix     1 SELECT (gym_score JOIN gym JOIN criterion) → engine.Matrix
+        ▼  services.build_matrix     đọc GymScore → engine.Matrix; có gói/PT thì tiền lọc và tổng hợp contextual trước
         ▼  engine.pipeline.evaluate  lọc (ngưỡng → trội) → phương pháp đã chọn; hàm thuần
         ▼  services.run_decision     INSERT decision_run + bulk INSERT decision_result (1 transaction)
         ▼
@@ -95,6 +95,11 @@ POST /api/decisions
 | GET, POST | `/api/gyms` | Liệt kê, thêm phòng (kèm điểm) |
 | GET, DELETE | `/api/gyms/{id}` | Xem, xóa phòng (lịch sử vẫn giữ tên) |
 | PUT | `/api/gyms/{id}/scores` | Ghi điểm theo tiêu chí |
+| GET, POST | `/api/gyms/{id}/packages` | Liệt kê, thêm gói tập |
+| DELETE | `/api/packages/{id}` | Xóa gói tập |
+| GET, POST | `/api/gyms/{id}/trainers` | Liệt kê, thêm huấn luyện viên |
+| DELETE | `/api/trainers/{id}` | Xóa huấn luyện viên |
+| PUT | `/api/gyms/{id}/coordinates` | Cập nhật tọa độ phòng gym |
 | POST | `/api/weights/rank` | Trọng số từ thứ tự quan trọng |
 | POST | `/api/weights/pairwise` | Trọng số từ bảng so sánh hơn / không hơn |
 | POST | `/api/weights/ahp` | Trọng số AHP + λmax, CI, CR |
@@ -106,6 +111,20 @@ POST /api/decisions
 
 Lỗi: 404 phòng không tồn tại · 409 trùng tên · 422 dữ liệu sai (trọng số, thiếu điểm, tiêu chí lạ,
 lọc hết phòng, ma trận AHP không nghịch đảo, điểm ngoài thang ngôn ngữ).
+
+`POST /api/decisions` và `/api/decisions/compare` nhận thêm `package_pref` (thời hạn và/hoặc ngân
+sách tối đa theo tháng) và `trainer_pref` (điều kiện kinh nghiệm, đánh giá, phí; `required` bật lọc
+bắt buộc). Giá gói được chọn tổng hợp thành tiêu chí `price`; `trainer_quality` và `trainer_fee` lấy
+điểm trung bình từ các PT phù hợp. Tiền lọc dưới hai phòng trả lỗi 422. Ma trận và thông tin gói/PT
+được chọn được lưu trong snapshot để kết quả lịch sử không đổi khi dữ liệu gốc thay đổi.
+
+Nếu yêu cầu vị trí, giao diện chỉ gọi Geolocation API sau khi người dùng bấm **Dùng vị trí của tôi**.
+Trình duyệt cần hỗ trợ định vị và trang cần HTTPS (hoặc chạy trên `localhost`). Từ chối quyền, lỗi
+định vị hay không hỗ trợ đều giữ cách dùng điểm `distance` mặc định. Khi thành công, tọa độ người dùng
+được gửi trong request để tính khoảng cách đường chim bay; tọa độ thô không lưu vào lịch sử, chỉ ma trận
+đã tính được lưu. Gym cần có cả vĩ độ và kinh độ; có thể nhập khi tạo gym hoặc cập nhật bằng endpoint
+`PUT /api/gyms/{id}/coordinates`. Tọa độ trong `seed_demo`/`seed_real` chỉ để minh họa và cần kiểm tra
+trên bản đồ trước khi dùng thực tế.
 
 ## Cấu trúc
 
@@ -139,6 +158,7 @@ dss/tests/                 test engine (đối chiếu slide) + API
   Phương pháp ELECTRE lấy ngưỡng C, D = trung bình các chỉ số như slide.
 - Mỗi kết quả TOPSIS có thêm `electre` (kiểm tra chéo, ngưỡng cố định C = D = 0,5 như ví dụ cắt giảm
   ngân sách). Nếu hạng 1 và hạng 2 của TOPSIS cùng nằm trong lõi, `note` báo hai phòng khá sát nhau.
-- `seed_real` chỉ có số liệu cho 5 tiêu chí đầu; nhiệt độ và vệ sinh của 10 phòng thật đang để trống.
+- `seed_real` có đủ bảy tiêu chí tĩnh; nhiệt độ và vệ sinh là ước lượng minh họa, chưa được xác minh.
+  `trainer_quality` và `trainer_fee` được tổng hợp động từ dữ liệu PT.
 - `decision_run.input_snapshot` chép ma trận thô lúc chạy: sửa giá sau đó không làm sai kết quả cũ.
 - Thứ hạng chỉ đúng trong tập phòng đã chọn: chuẩn hóa và A*, A− phụ thuộc cả tập.

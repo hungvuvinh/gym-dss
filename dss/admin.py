@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Criterion, DecisionResult, DecisionRun, Gym, GymScore
+from .models import Criterion, DecisionResult, DecisionRun, Gym, GymScore, Package, Trainer
 
 
 class GymScoreInline(admin.TabularInline):
@@ -13,6 +13,20 @@ class GymAdmin(admin.ModelAdmin):
     list_display = ("id", "name", "address")
     search_fields = ("name", "address")
     inlines = [GymScoreInline]
+
+
+@admin.register(Trainer)
+class TrainerAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "gym", "years_experience", "rating", "hourly_rate")
+    list_filter = ("gym",)
+    search_fields = ("name", "specialty", "gym__name")
+
+
+@admin.register(Package)
+class PackageAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "gym", "duration_months", "price")
+    list_filter = ("duration_months", "gym")
+    search_fields = ("name", "gym__name")
 
 
 @admin.register(Criterion)

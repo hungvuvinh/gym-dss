@@ -7,10 +7,11 @@ from ninja.renderers import JSONRenderer
 
 from .engine import weights as weights_engine
 from .engine.methods import METHODS
-from .models import Criterion, DecisionResult, DecisionRun, Gym, GymScore
+from .models import Criterion, DecisionResult, DecisionRun, Gym, GymScore, Package, Trainer
 from .schemas import (
     AhpWeightsIn,
     CompareOut,
+    CoordinatesIn,
     CriterionOut,
     DecisionDetailOut,
     DecisionIn,
@@ -20,10 +21,14 @@ from .schemas import (
     GymIn,
     GymOut,
     MethodOut,
+    PackageIn,
+    PackageOut,
     PairwiseWeightsIn,
     RankWeightsIn,
     ScoresIn,
     SensitivityOut,
+    TrainerIn,
+    TrainerOut,
     WeightsOut,
 )
 from .services import (
@@ -63,6 +68,8 @@ def _gym_out(gym: Gym) -> dict:
         "id": gym.id,
         "name": gym.name,
         "address": gym.address,
+        "latitude": float(gym.latitude) if gym.latitude is not None else None,
+        "longitude": float(gym.longitude) if gym.longitude is not None else None,
         "scores": {s.criterion.code: float(s.value) for s in gym.scores.all()},
     }
 
@@ -89,7 +96,24 @@ def _r(x, n=4):
     return None if x is None else round(x, n)
 
 
+def _round_nested(value):
+    if isinstance(value, float):
+        return _r(value)
+    if isinstance(value, dict):
+        return {key: _round_nested(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_round_nested(item) for item in value]
+    return value
+
+
 def _decision_out(run: DecisionRun) -> dict:
+    snapshot = run.input_snapshot or {}
+    contexts = snapshot.get("context_by_gym", {})
+    snapshot_gym_ids = {
+        name: gym_id for gym_id, name in zip(
+            snapshot.get("gym_ids", []), snapshot.get("gyms", [])
+        )
+    }
     return {
         "id": run.id,
         "method": run.method,
@@ -106,6 +130,9 @@ def _decision_out(run: DecisionRun) -> dict:
                 "s_minus": _r(r.s_minus),
                 "closeness": _r(r.score) if run.method == "topsis" else None,
                 "details": {k: (_r(v) if isinstance(v, float) else v) for k, v in (r.details or {}).items()},
+                "context": _round_nested(contexts.get(str(
+                    r.gym_id if r.gym_id is not None else snapshot_gym_ids.get(r.gym_name)
+                ))),
             }
             for r in run.results.all()
         ],
@@ -155,7 +182,12 @@ def list_gyms(request):
 def create_gym(request, payload: GymIn):
     try:
         with transaction.atomic():
-            gym = Gym.objects.create(name=payload.name.strip(), address=payload.address)
+            gym = Gym.objects.create(
+                name=payload.name.strip(),
+                address=payload.address,
+                latitude=payload.latitude,
+                longitude=payload.longitude,
+            )
             _write_scores(gym, payload.scores)
     except IntegrityError:
         return 409, {"detail": f"đã có phòng gym tên '{payload.name}'"}
@@ -178,6 +210,102 @@ def put_scores(request, gym_id: int, payload: ScoresIn):
 @api.delete("/gyms/{gym_id}", response={204: None}, tags=["gyms"])
 def delete_gym(request, gym_id: int):
     get_object_or_404(Gym, pk=gym_id).delete()
+    return 204, None
+
+
+@api.put(
+    "/gyms/{gym_id}/coordinates",
+    response={200: GymOut, 404: ErrorOut, 422: ErrorOut},
+    tags=["gyms"],
+)
+def update_gym_coordinates(request, gym_id: int, payload: CoordinatesIn):
+    gym = get_object_or_404(Gym, pk=gym_id)
+    gym.latitude = payload.latitude
+    gym.longitude = payload.longitude
+    gym.save(update_fields=["latitude", "longitude"])
+    return 200, _gym_out(_gyms_qs().get(pk=gym.pk))
+
+
+@api.get("/gyms/{gym_id}/packages", response=list[PackageOut], tags=["gyms"])
+def list_packages(request, gym_id: int):
+    gym = get_object_or_404(Gym, pk=gym_id)
+    return [
+        {"id": p.id, "gym_id": gym.id, "name": p.name, "duration_months": p.duration_months,
+         "price": float(p.price), "monthly_price": p.monthly_price, "benefits": p.benefits or []}
+        for p in gym.packages.all()
+    ]
+
+
+@api.post(
+    "/gyms/{gym_id}/packages",
+    response={201: PackageOut, 404: ErrorOut, 422: ErrorOut},
+    tags=["gyms"],
+)
+def create_package(request, gym_id: int, payload: PackageIn):
+    gym = get_object_or_404(Gym, pk=gym_id)
+    package = Package.objects.create(
+        gym=gym,
+        name=payload.name.strip(),
+        duration_months=payload.duration_months,
+        price=payload.price,
+        benefits=payload.benefits,
+    )
+    return 201, {
+        "id": package.id,
+        "gym_id": gym.id,
+        "name": package.name,
+        "duration_months": package.duration_months,
+        "price": float(package.price),
+        "monthly_price": package.monthly_price,
+        "benefits": package.benefits,
+    }
+
+
+@api.delete("/packages/{package_id}", response={204: None}, tags=["gyms"])
+def delete_package(request, package_id: int):
+    get_object_or_404(Package, pk=package_id).delete()
+    return 204, None
+
+
+@api.get("/gyms/{gym_id}/trainers", response=list[TrainerOut], tags=["gyms"])
+def list_trainers(request, gym_id: int):
+    gym = get_object_or_404(Gym, pk=gym_id)
+    return [
+        {"id": t.id, "gym_id": gym.id, "name": t.name, "years_experience": float(t.years_experience),
+         "rating": float(t.rating), "specialty": t.specialty, "hourly_rate": float(t.hourly_rate)}
+        for t in gym.trainers.all()
+    ]
+
+
+@api.post(
+    "/gyms/{gym_id}/trainers",
+    response={201: TrainerOut, 404: ErrorOut, 422: ErrorOut},
+    tags=["gyms"],
+)
+def create_trainer(request, gym_id: int, payload: TrainerIn):
+    gym = get_object_or_404(Gym, pk=gym_id)
+    trainer = Trainer.objects.create(
+        gym=gym,
+        name=payload.name.strip(),
+        years_experience=payload.years_experience,
+        rating=payload.rating,
+        specialty=payload.specialty,
+        hourly_rate=payload.hourly_rate,
+    )
+    return 201, {
+        "id": trainer.id,
+        "gym_id": gym.id,
+        "name": trainer.name,
+        "years_experience": float(trainer.years_experience),
+        "rating": float(trainer.rating),
+        "specialty": trainer.specialty,
+        "hourly_rate": float(trainer.hourly_rate),
+    }
+
+
+@api.delete("/trainers/{trainer_id}", response={204: None}, tags=["gyms"])
+def delete_trainer(request, trainer_id: int):
+    get_object_or_404(Trainer, pk=trainer_id).delete()
     return 204, None
 
 
@@ -225,14 +353,23 @@ def _runs_qs():
 @api.post("/decisions", response={201: DecisionOut, 404: ErrorOut, 422: ErrorOut}, tags=["decisions"])
 def create_decision(request, payload: DecisionIn):
     run = run_decision(payload.gym_ids, payload.weights, payload.method, payload.params(),
-                       payload.screening_dict(), user=request.user)
+                       payload.screening_dict(), user=request.user,
+                       user_location=payload.user_location_dict(),
+                       **payload.contextual_params())
     return 201, _decision_out(_runs_qs().get(pk=run.pk))
 
 
 @api.post("/decisions/compare", response={200: CompareOut, 404: ErrorOut, 422: ErrorOut}, tags=["decisions"])
 def compare_decision(request, payload: DecisionIn):
     """Chạy cùng dữ liệu qua mọi phương pháp, không lưu. `method` trong body bị bỏ qua."""
-    return 200, compare_methods(payload.gym_ids, payload.weights, payload.params(), payload.screening_dict())
+    return 200, compare_methods(
+        payload.gym_ids,
+        payload.weights,
+        payload.params(),
+        payload.screening_dict(),
+        user_location=payload.user_location_dict(),
+        **payload.contextual_params(),
+    )
 
 
 @api.get("/decisions", response=list[DecisionListItem], tags=["decisions"])

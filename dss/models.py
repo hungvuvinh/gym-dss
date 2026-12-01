@@ -8,11 +8,30 @@ class Gym(models.Model):
 
     name = models.CharField(max_length=120, unique=True)
     address = models.CharField(max_length=255, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = "gym"
         ordering = ["id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(latitude__isnull=True, longitude__isnull=True)
+                    | Q(latitude__isnull=False, longitude__isnull=False)
+                ),
+                name="gym_coordinates_pair",
+            ),
+            models.CheckConstraint(
+                condition=Q(latitude__isnull=True) | Q(latitude__gte=-90, latitude__lte=90),
+                name="gym_latitude_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(longitude__isnull=True) | Q(longitude__gte=-180, longitude__lte=180),
+                name="gym_longitude_valid",
+            ),
+        ]
 
     def __str__(self):
         return self.name
@@ -72,6 +91,63 @@ class GymScore(models.Model):
 
     def __str__(self):
         return f"{self.gym_id}/{self.criterion_id}={self.value}"
+
+
+class Trainer(models.Model):
+    """Người hướng dẫn / huấn luyện viên cá nhân (PT) của phòng gym."""
+
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name="trainers")
+    name = models.CharField(max_length=100)
+    years_experience = models.DecimalField(max_digits=4, decimal_places=1)
+    rating = models.DecimalField(max_digits=3, decimal_places=2)
+    specialty = models.CharField(max_length=150, blank=True)
+    hourly_rate = models.DecimalField(max_digits=10, decimal_places=2)
+
+    class Meta:
+        db_table = "trainer"
+        ordering = ["-rating", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(years_experience__gte=0),
+                name="trainer_experience_non_negative",
+            ),
+            models.CheckConstraint(
+                condition=Q(rating__gte=1.0) & Q(rating__lte=5.0),
+                name="trainer_rating_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(hourly_rate__gt=0),
+                name="trainer_hourly_rate_positive",
+            ),
+        ]
+
+
+class Package(models.Model):
+    """Gói tập / thẻ thành viên của phòng gym."""
+
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name="packages")
+    name = models.CharField(max_length=100)
+    duration_months = models.PositiveSmallIntegerField()
+    price = models.DecimalField(max_digits=12, decimal_places=2)
+    benefits = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        db_table = "package"
+        ordering = ["duration_months", "price"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(duration_months__gt=0),
+                name="package_duration_positive",
+            ),
+            models.CheckConstraint(
+                condition=Q(price__gt=0),
+                name="package_price_positive",
+            ),
+        ]
+
+    @property
+    def monthly_price(self) -> float:
+        return float(self.price) / self.duration_months
 
 
 class DecisionRun(models.Model):
